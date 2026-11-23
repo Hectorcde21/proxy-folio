@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Finance Copilot</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">F</span><strong>Finance Copilot</strong></div>
+    <nav>
+      <button class="nav active" data-view="overview"><span>▦</span><b>Vista general</b></button>
+      <button class="nav" data-view="portfolio"><span>◫</span><b>Mi cartera</b></button>
+      <button class="nav" data-view="cashflow"><span>↔</span><b>Flujos de dinero</b></button>
+      <button class="nav" data-view="agent"><span>✦</span><b>Agente IA</b></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="market"><i id="marketDot"></i><span id="marketStatus">Mercados locales</span></div>
+      <div class="profile"><i>HC</i><div><b>Hector</b><small>Mi espacio</small></div></div>
+    </div>
+  </aside>
+
+  <main>
+    <header>
+      <div><small id="dateLabel"></small><h1 id="pageTitle">Buenos días, Hector</h1></div>
+      <div class="actions">
+        <button id="refreshButton" class="icon-button" title="Actualizar cotizaciones">↻</button>
+        <button id="newTransaction" class="dark">＋ Nueva operación</button>
+      </div>
+    </header>
+
+    <section id="overviewView" class="view active">
+      <div class="summary-grid">
+        <article class="card dark-card"><small>Patrimonio neto</small><h2 id="netWorth">€0</h2><p>↗ 2,4% este mes</p></article>
+        <article class="card"><small>Inversiones</small><h2 id="investedValue">€0</h2><p class="green">Valor actualizado</p></article>
+        <article class="card"><small>Liquidez</small><h2 id="cashValue">€0</h2><p>Disponible</p></article>
+        <article class="card"><small>Rendimiento</small><h2 id="returnValue">€0</h2><p id="returnChange">Desde la compra</p></article>
+      </div>
+      <div class="main-grid">
+        <article class="panel chart-panel">
+          <div class="panel-head"><div><h3>Evolución patrimonial</h3><p>Últimos 12 meses</p></div></div>
+          <canvas id="wealthChart"></canvas>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><div><h3>Distribución</h3><p>Por clase de activo</p></div></div>
+          <div class="allocation">
+            <div class="donut" id="allocationDonut"><div><b id="allocationTotal">€0</b><small>Total</small></div></div>
+            <div class="legend" id="allocationLegend"></div>
+          </div>
+        </article>
+      </div>
+      <div class="main-grid lower">
+        <article class="panel">
+          <div class="panel-head"><div><h3>Mis posiciones</h3><p>Top activos por valor</p></div><button class="link" data-go="portfolio">Ver cartera →</button></div>
+          <div class="table-wrap"><table><thead><tr><th>Activo</th><th>Precio</th><th>Valor</th><th>Rentab.</th></tr></thead><tbody id="topPositions"></tbody></table></div>
+        </article>
+        <article class="panel"><div class="panel-head"><div><h3>Flujo mensual</h3><p>Ingresos y gastos</p></div></div><div class="cash-bars" id="cashBars"></div></article>
+      </div>
+    </section>
+
+    <section id="portfolioView" class="view">
+      <article class="panel">
+        <div class="panel-head"><div><h3>Mi cartera</h3><p id="portfolioCount">0 posiciones</p></div><button class="soft" id="addPosition">＋ Añadir activo</button></div>
+        <div class="table-wrap full-table"><table><thead><tr><th>Activo</th><th>Cantidad</th><th>Precio medio</th><th>Cotización</th><th>Valor</th><th>Resultado</th><th></th></tr></thead><tbody id="portfolioTable"></tbody></table></div>
+      </article>
+    </section>
+
+    <section id="cashflowView" class="view">
+      <div class="summary-grid thirds">
+        <article class="card"><small>Ingresos</small><h2 id="incomeTotal" class="green-text">€0</h2></article>
+        <article class="card"><small>Gastos</small><h2 id="expenseTotal" class="red-text">€0</h2></article>
+        <article class="card"><small>Ahorro neto</small><h2 id="savingsTotal">€0</h2></article>
+      </div>
+      <article class="panel">
+        <div class="panel-head"><div><h3>Movimientos</h3><p>Flujo de efectivo</p></div></div>
+        <div class="table-wrap full-table"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Tipo</th><th>Importe</th><th></th></tr></thead><tbody id="transactionsTable"></tbody></table></div>
+      </article>
+    </section>
+
+    <section id="agentView" class="view">
+      <div class="agent-layout">
+        <article class="panel agent-card">
+          <div class="agent-icon">✦</div><small>AGENTE FINANCIERO</small><h3>¿Qué quieres revisar?</h3>
+          <div class="prompts">
+            <button data-prompt="Analiza mi cartera">Analiza mi cartera</button>
+            <button data-prompt="Encuentra gastos anómalos">Encuentra gastos anómalos</button>
+            <button data-prompt="Crea un plan de ahorro">Crea un plan de ahorro</button>
+          </div>
+          <div id="chatMessages" class="chat"></div>
+          <form id="chatForm" class="chat-form"><input id="chatInput" placeholder="Pregunta sobre tus finanzas…"><button type="submit">→</button></form>
+        </article>
+        <div class="insights">
+          <article class="panel insight"><span class="insight-icon green-bg">↗</span><div><p>Tu rendimiento</p><b id="agentReturn">Calculando…</b></div></article>
+          <article class="panel insight"><span class="insight-icon blue-bg">◫</span><div><p>Concentración</p><b id="agentConcentration">Calculando…</b></div></article>
+          <article class="panel insight"><span class="insight-icon orange-bg">€</span><div><p>Tasa de ahorro</p><b id="agentSavings">Calculando…</b></div></article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="positionDialog">
+    <form id="positionForm">
+      <h3>Añadir activo</h3>
+      <label>Símbolo<input name="symbol" required placeholder="AAPL"></label>
+      <label>Nombre<input name="name" required placeholder="Apple"></label>
+      <div class="row"><label>Cantidad<input name="quantity" type="number" step="any" required></label><label>Precio medio (€)<input name="cost" type="number" step="0.01" required></label></div>
+      <label>Tipo<select name="type"><option value="stocks">Acciones</option><option value="etf">ETF</option><option value="crypto">Cripto</option><option value="cash">Liquidez</option></select></label>
+      <button class="dark submit" type="submit">Añadir activo</button>
+    </form>
+  </dialog>
+
+  <dialog id="transactionDialog">
+    <form id="transactionForm">
+      <h3>Nueva operación</h3>
+      <label>Concepto<input name="description" required></label>
+      <div class="row"><label>Importe (€)<input name="amount" type="number" step="0.01" required></label><label>Fecha<input name="date" type="date" required></label></div>
+      <label>Categoría<input name="category" required></label>
+      <label>Tipo<select name="type"><option value="income">Ingreso</option><option value="expense">Gasto</option></select></label>
+      <button class="dark submit" type="submit">Guardar movimiento</button>
+    </form>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>
