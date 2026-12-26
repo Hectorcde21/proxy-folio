@@ -3,13 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Finance Copilot</title>
+  <title>Folio · Tu cartera en claro</title>
+  <meta name="theme-color" content="#18241f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <section id="authGate" class="auth-gate" aria-labelledby="authTitle">
     <div class="auth-card">
-      <div class="brand auth-brand"><span class="brand-mark">F</span><strong>Finance Copilot</strong></div>
+      <div class="brand auth-brand"><span class="brand-mark">F</span><strong>Folio</strong></div>
       <p class="auth-eyebrow">TU ESPACIO FINANCIERO</p>
       <h1 id="authTitle">Inicia sesión</h1>
       <p class="auth-description">Accede a tu cartera y a tus movimientos de forma segura.</p>
@@ -30,18 +36,19 @@
   </section>
   <div id="appShell" hidden>
   <aside class="sidebar">
-    <div class="brand"><span class="brand-mark">F</span><strong>Finance Copilot</strong></div>
+    <div class="brand"><span class="brand-mark">F</span><strong>Folio</strong></div>
     <nav>
       <button class="nav active" data-view="overview"><span>▦</span><b>Vista general</b></button>
       <button class="nav" data-view="portfolio"><span>◫</span><b>Mi cartera</b></button>
       <button class="nav" data-view="cashflow"><span>↔</span><b>Flujos de dinero</b></button>
+      <button class="nav" data-view="news"><span>◈</span><b>Noticias</b></button>
       <button class="nav" data-view="agent"><span>✦</span><b>Agente IA</b></button>
     </nav>
         <div class="sidebar-foot">
       <div class="market"><i id="marketDot"></i><div><span id="marketStatus">Mercados locales</span><small id="quoteUpdated" class="quote-updated">Sin actualizar</small></div></div>
       <div class="profile-wrap" id="profileMenuWrap">
         <button id="profileButton" class="profile profile-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="profileMenu">
-          <i id="profileInitials">FC</i>
+          <i id="profileInitials">F</i>
           <div><b id="profileName">Mi cuenta</b><small id="profileEmail">Espacio privado</small></div>
           <span class="profile-chevron" aria-hidden="true">▾</span>
         </button>
@@ -94,17 +101,22 @@
       <div class="summary-grid">
         <article class="card dark-card"><small>Patrimonio neto</small><h2 id="netWorth" data-sensitive>€0</h2><p id="netWorthCaption" data-sensitive>Inversiones y efectivo registrado</p></article>
         <article class="card"><small>Inversiones</small><h2 id="investedValue" data-sensitive>€0</h2><p class="green">Valor actualizado</p></article>
-        <article id="cashCard" class="card cash-card cash-card-clickable" tabindex="0" role="button" aria-label="Ver desglose de liquidez" title="Clic para ver el desglose por banco, bróker y metálico"><small>Liquidez total</small><h2 id="cashValue" data-sensitive>€0</h2><p class="cash-breakdown"><span id="manualCashLabel" data-sensitive>Manual 0,00 €</span><span id="bankCashLabel" data-sensitive title="Saldos importados con la fecha de cada extracto; las cuentas pueden tener fechas distintas">Bancos importados 0,00 €</span><span id="tradeRepublicCashLabel" data-sensitive title="Estimación basada en movimientos importados de tus brókers">Brókers est. 0,00 €</span><button id="editCash" type="button" class="link" title="Ajustar saldo manual fuera de bancos importados y brókers">Ajustar</button></p></article>
+        <article id="cashCard" class="card cash-card cash-card-clickable" tabindex="0" role="button" aria-label="Ver desglose de liquidez" title="Clic para ver el desglose por banco, bróker y metálico"><div class="cash-card-head"><small>Liquidez total</small><span class="cash-card-hint" aria-hidden="true">Ver desglose →</span></div><h2 id="cashValue" data-sensitive>€0</h2><p class="cash-breakdown"><button id="editCash" type="button" class="link" title="Ajustar saldo manual fuera de bancos importados y brókers">Ajustar</button></p></article>
         <article class="card"><small>Rendimiento</small><h2 id="returnValue" data-sensitive>€0</h2><p id="returnChange">Desde la compra</p></article>
       </div>
-      <div class="main-grid charts-trio">
+      <div class="main-grid">
         <article class="panel chart-panel">
-          <div class="panel-head"><div><h3>Evolución de inversiones</h3><p id="wealthRangeLabel">Último año · efectivo aparte</p></div><div class="range-controls" data-range-group="wealth"></div></div>
+          <div class="panel-head">
+            <div><h3>Evolución de la cartera</h3><p id="overviewChartLabel">Último año · rentabilidad</p></div>
+            <div class="head-right">
+              <strong id="overviewChartReturn" class="chart-period-return" title="Variación de la rentabilidad en el periodo">—</strong>
+              <div class="head-controls">
+                <button id="overviewChartToggle" type="button" class="soft chart-mode-toggle" data-chart-mode-toggle="overview" aria-pressed="true" title="Mostrar la rentabilidad porcentual">Rentabilidad (%)</button>
+                <div class="range-controls" data-range-group="wealth"></div>
+              </div>
+            </div>
+          </div>
           <canvas id="wealthChart"></canvas>
-        </article>
-        <article class="panel chart-panel">
-          <div class="panel-head"><div><h3>Rentabilidad</h3><p id="returnRangeLabel">Último año · % sobre el coste</p></div><div class="range-controls" data-range-group="return"></div></div>
-          <canvas id="returnChart"></canvas>
         </article>
         <article class="panel">
           <div class="panel-head"><div><h3>Distribución</h3><p>Por clase de activo</p></div></div>
@@ -126,7 +138,16 @@
     <section id="portfolioView" class="view">
       <div class="main-grid portfolio-charts">
         <article class="panel chart-panel">
-          <div class="panel-head"><div><h3>Valor invertido</h3><p id="portfolioRangeLabel">Último año · cotizaciones históricas</p></div><div class="range-controls" data-range-group="portfolio"></div></div>
+          <div class="panel-head">
+            <div><h3>Evolución de la cartera</h3><p id="portfolioRangeLabel">Último año · total en euros</p></div>
+            <div class="head-right">
+              <strong id="portfolioChartReturn" class="chart-period-return" title="Variación de la rentabilidad en el periodo">—</strong>
+              <div class="head-controls">
+                <button id="portfolioChartToggle" type="button" class="soft chart-mode-toggle" data-chart-mode-toggle="portfolio" aria-pressed="false" title="Mostrar el valor total en euros">Total (€)</button>
+                <div class="range-controls" data-range-group="portfolio"></div>
+              </div>
+            </div>
+          </div>
           <canvas id="portfolioChart"></canvas>
         </article>
         <article class="panel allocation-mini">
@@ -181,6 +202,7 @@
             <button data-prompt="Analiza mi cartera, concentración y principales riesgos">Analizar cartera</button>
             <button data-prompt="¿Cómo van mis presupuestos y gastos este mes?">Presupuestos del mes</button>
             <button data-prompt="¿Dónde puedo recortar gastos según mis movimientos?">Recortar gastos</button>
+            <button data-prompt="¿Qué noticias han salido esta semana de los activos de mi cartera?">Noticias de mi cartera</button>
           </div>
           <div id="chatMessages" class="chat"><div class="message agent">Hola. Puedo analizar tu cartera, liquidez, gastos por categoría y presupuestos. Pregúntame lo que necesites; no es asesoramiento financiero regulado.</div></div>
           <form id="chatForm" class="chat-form"><input id="chatInput" placeholder="Ej.: ¿cómo ves mi diversificación o mis gastos de este mes?"><button type="submit" aria-label="Enviar mensaje">→</button></form>
@@ -192,7 +214,34 @@
         </div>
       </div>
     </section>
+
+    <section id="portfoliosView" class="view">
+      <div class="panel-head">
+        <div><h3>Mis carteras</h3><p>Gestiona varias carteras independientemente</p></div>
+        <div class="panel-actions"><button type="button" class="soft" id="newPortfolioButton">＋ Nueva cartera</button></div>
+      </div>
+      <div id="portfoliosList" class="portfolios-list"></div>
+    </section>
+
+    <section id="newsView" class="view">
+      <div class="panel-head news-head">
+        <div><h3>Noticias de tu cartera</h3><p id="newsSubtitle">Últimas noticias de los activos que sigues</p></div>
+        <div class="panel-actions"><button type="button" class="soft" id="summarizeNews">✦ Resumir con IA</button><button type="button" class="soft" id="refreshNews">↻ Actualizar</button></div>
+      </div>
+      <div id="newsDigest" class="news-digest" hidden></div>
+      <div class="news-watchlist" id="newsWatchlist"></div>
+      <div class="news-list" id="newsList"><p class="empty-state">Cargando noticias…</p></div>
+    </section>
   </main>
+
+  <nav class="mobile-nav" aria-label="Navegación principal">
+    <button class="nav active" data-view="overview"><span>▦</span><b>General</b></button>
+    <button class="nav" data-view="portfolio"><span>◫</span><b>Cartera</b></button>
+    <button class="nav" data-view="cashflow"><span>↔</span><b>Flujos</b></button>
+    <button class="nav" data-view="portfolios"><span>📁</span><b>Carteras</b></button>
+    <button class="nav" data-view="news"><span>◈</span><b>Noticias</b></button>
+    <button class="nav" data-view="agent"><span>✦</span><b>IA</b></button>
+  </nav>
 
   <dialog id="positionDialog">
     <form id="positionForm">
@@ -246,7 +295,7 @@
         <article><small>Resultado total</small><strong id="detailReturn" data-sensitive>—</strong><span id="detailReturnPct">—</span></article>
       </div>
       <div class="panel-head detail-chart-head"><div><h3>Cotización histórica</h3><p id="detailChartStatus">Selecciona un periodo</p></div><div class="range-controls" data-range-group="detail"></div></div>
-      <canvas id="assetDetailChart"></canvas>
+      <div class="detail-chart-wrap"><canvas id="assetDetailChart"></canvas></div>
       <div class="detail-footer"><span id="detailPurchaseDate"></span><span id="detailUpdated"></span></div>
     </div>
   </dialog>
@@ -297,6 +346,7 @@
       <div class="row"><button type="button" class="soft" id="clearAgentKeyButton">Borrar clave</button><button class="dark submit" type="submit">Guardar ajustes</button></div>
     </form>
   </dialog>
+  <div id="tradePopover" class="trade-popover" hidden></div>
   <script src="app.js"></script>
 </body>
 </html>

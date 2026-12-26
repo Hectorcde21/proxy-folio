@@ -1,0 +1,14 @@
+{
+  "name": "Folio · Tu cartera en claro",
+  "short_name": "Folio",
+  "description": "Cartera, flujos y noticias de tus inversiones en un solo lugar.",
+  "lang": "es-ES",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111815",
+  "theme_color": "#18241f",
+  "icons": [
+    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}

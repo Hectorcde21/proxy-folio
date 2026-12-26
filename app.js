@@ -96,7 +96,8 @@ const chartRanges=[
   {key:"1w",label:"1S",title:"1 semana",days:7},
   {key:"1d",label:"1D",title:"1 día",days:1}
 ];
-const chartState={wealth:"1y",portfolio:"1y",return:"1y",detail:"1m"};
+const chartState={wealth:"1y",portfolio:"1y",detail:"1m"};
+const chartModes={overview:"return",portfolio:"total"};
 let activeDetailPosition=null;
 let dailyResultMode=false;
 let cashflowMonthOffset=0;
@@ -104,7 +105,9 @@ let selectedTransactionCategories=null;
 const portfolioSort={key:null,dir:"desc"};
 const quoteSeriesCache={};
 const chartTooltipBound=new WeakSet();
+const chartClickBound=new WeakSet();
 let sharedChartTooltip=null;
+let selectedTradeMarker=null;
 let historicalCache={};
 let privacyMode=localStorage.getItem("financeCopilotPrivacy")==="true";
 let darkMode=localStorage.getItem("financeCopilotTheme")==="dark";
@@ -242,6 +245,15 @@ async function initializePersistence(auth){
   agentChatHistory.length=0;
     setStorageStatus("Tu cartera está lista");
   }
+  loadNewsWatchlist();
+  newsState.loaded=false;
+  
+  // Cargar cartera guardada al iniciar
+  const savedFolioId=localStorage.getItem("folioId");
+  if(savedFolioId){
+    setPortfolioId(savedFolioId);
+  }
+  
   render();
   await refreshQuotes();
   await refreshHistoricalOncePerDay();
@@ -273,6 +285,17 @@ function greeting(){
   if(hour>=12)return "Buenas tardes";
   return "Buenos días";
 }
+function isMarketClosedNow(){
+  const now=new Date();
+  const parts=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{
+    timeZone:"Europe/Madrid",weekday:"short",hour:"2-digit",minute:"2-digit",month:"2-digit",day:"2-digit",hour12:false
+  }).formatToParts(now).map(part=>[part.type,part.value]));
+  const marketHolidays=new Set(["01-01","01-06","05-01","12-25","12-26"]);
+  if(marketHolidays.has(`${parts.month}-${parts.day}`))return true;
+  if(parts.weekday==="Sat"||parts.weekday==="Sun")return true;
+  const minutes=Number(parts.hour)*60+Number(parts.minute);
+  return minutes<9*60||minutes>=22*60;
+}
 
 function renderSummary(){
   const invested=state.positions.reduce((s,p)=>s+value(p),0);
@@ -286,18 +309,23 @@ function renderSummary(){
   document.getElementById("netWorthCaption").textContent=`Inversiones ${euroExact.format(invested)} + liquidez ${euroExact.format(liquidity)}`;
   document.getElementById("investedValue").textContent=euro.format(invested);
   document.getElementById("cashValue").textContent=euroExact.format(liquidity);
-  document.getElementById("manualCashLabel").textContent=`Manual ${euroExact.format(state.cash)}`;
   const bankBalanceDates=[...new Set(Object.values(state.bankBalances||{})
     .map(account=>account.date)
     .filter(date=>/^\d{4}-\d{2}-\d{2}$/.test(String(date||""))))]
     .sort()
     .map(date=>new Date(`${date}T00:00`).toLocaleDateString("es-ES"));
   const bankDatesLabel=bankBalanceDates.length?` · saldos ${bankBalanceDates.join(" y ")}`:"";
-  document.getElementById("bankCashLabel").textContent=`Bancos importados ${euroExact.format(bankCash)}${bankDatesLabel}`;
-  const brokerCashLabel=document.getElementById("tradeRepublicCashLabel");
-  brokerCashLabel.textContent=`Brókers est. ${euroExact.format(brokerCash)}`;
   const negativeCashWarning=negativeBrokerCashWarning();
-  brokerCashLabel.title=negativeCashWarning||"Estimación basada en movimientos importados de tus brókers";
+  const cashCard=document.getElementById("cashCard");
+  if(cashCard){
+    const parts=[
+      `Manual ${euroExact.format(state.cash)}`,
+      `Bancos importados ${euroExact.format(bankCash)}${bankDatesLabel}`,
+      `Brókers est. ${euroExact.format(brokerCash)}`
+    ];
+    if(negativeCashWarning)parts.push(negativeCashWarning);
+    cashCard.title=`Clic para ver el desglose · ${parts.join(" · ")}`;
+  }
   document.getElementById("returnValue").textContent=euro.format(pnl);
   document.getElementById("returnChange").textContent=formatPct(pct(invested,investedCost));
   document.getElementById("returnChange").className=pnl>=0?"green":"negative";
@@ -316,7 +344,7 @@ function renderPositions(){
   document.getElementById("topPositions").innerHTML=top.length?top.map(({p,index})=>{
     const pnl=pct(value(p),cost(p));
     const broker=positionBrokerLabel(p);
-    return `<tr class="asset-row" data-open-asset="${index}" tabindex="0" aria-label="Ver detalle de ${escapeHtml(p.name)}"><td><div class="asset-cell"><span class="asset-logo" data-kind="${logoKind(p)}">${friendlyTicker(p)}</span><span class="asset-name"><strong>${escapeHtml(p.name)}</strong><small>${friendlyTicker(p)}${broker?` · ${escapeHtml(broker)}`:""}</small></span></div></td><td data-sensitive>${euroExact.format(p.price)}<small class="quote-meta ${p.quoteStatus==="unavailable"?"quote-error":""}" title="${escapeHtml(quoteStatusTitle(p))}">${quoteStatusLabel(p)}</small></td><td data-sensitive>${euro.format(value(p))}</td><td class="${pnl>=0?"positive":"negative"}">${formatPct(pnl)}</td></tr>`;
+    return `<tr class="asset-row" data-open-asset="${index}" tabindex="0" aria-label="Ver detalle de ${escapeHtml(p.name)}"><td data-label="Activo"><div class="asset-cell"><span class="asset-logo" data-kind="${logoKind(p)}">${friendlyTicker(p)}</span><span class="asset-name"><strong>${escapeHtml(p.name)}</strong><small>${friendlyTicker(p)}${broker?` · ${escapeHtml(broker)}`:""}</small></span></div></td><td data-label="Cotización" data-sensitive>${euroExact.format(p.price)}<small class="quote-meta ${p.quoteStatus==="unavailable"?"quote-error":""}" title="${escapeHtml(quoteStatusTitle(p))}">${quoteStatusLabel(p)}</small></td><td data-label="Valor" data-sensitive>${euro.format(value(p))}</td><td data-label="Rentab." class="${pnl>=0?"positive":"negative"}">${formatPct(pnl)}</td></tr>`;
   }).join(""):`<tr><td colspan="4" class="empty-state">Aún no hay activos. Importa tu CSV o añade una posición.</td></tr>`;
   const positionQuery=(document.getElementById("positionSearch")?.value||"").trim().toLowerCase();
   const totalInvested=state.positions.reduce((sum,pos)=>sum+value(pos),0);
@@ -366,7 +394,7 @@ function renderPositions(){
       ?`${hasDailyReturn?formatPct(Number(p.change)):"—"}<small>${hasDailyReturn?"Rendimiento diario":"Sin cotización diaria"}</small>`
       :`<span data-sensitive>${euro.format(value(p)-cost(p))}</span> (${formatPct(pnl)})<small>Desde la compra</small>`;
     const resultTitle=dailyResultMode?"Mostrar resultado acumulado":"Mostrar rendimiento diario";
-    return `<tr class="asset-row" data-open-asset="${i}" tabindex="0" aria-label="Ver detalle de ${escapeHtml(p.name)}"><td><div class="asset-cell"><span class="asset-logo" data-kind="${logoKind(p)}">${friendlyTicker(p)}</span><span class="asset-name"><strong>${escapeHtml(p.name)}</strong><small>${friendlyTicker(p)} · ${escapeHtml(p.type)}</small>${action}</span></div></td><td>${broker?`<span class="tag">${escapeHtml(broker)}</span>`:`<span class="quote-meta">Sin asignar</span>`}</td><td>${effectiveQuantity(p).toLocaleString("es-ES",{maximumFractionDigits:6})}</td><td>${formatPurchaseDate(p.purchaseDate)}</td><td data-sensitive>${euroExact.format(effectiveAvgCost(p))}</td><td data-sensitive>${euroExact.format(p.price)}<small class="quote-meta ${p.quoteStatus==="unavailable"?"quote-error":""}" title="${escapeHtml(quoteStatusTitle(p))}">${quoteStatusLabel(p)}</small></td><td data-sensitive><strong>${euro.format(value(p))}</strong><small class="quote-meta">${weightPct} % de cartera</small></td><td class="${resultClass}"><button type="button" class="result-cell-toggle" data-toggle-result-mode title="${resultTitle}" aria-label="${resultTitle}">${resultContent}</button></td><td><div class="row-actions"><button class="edit-button" data-edit-position="${i}" title="Editar">Editar</button><button class="delete-button" data-delete-position="${i}" title="Eliminar">×</button></div></td></tr>`;
+    return `<tr class="asset-row" data-open-asset="${i}" tabindex="0" aria-label="Ver detalle de ${escapeHtml(p.name)}"><td data-label="Activo"><div class="asset-cell"><span class="asset-logo" data-kind="${logoKind(p)}">${friendlyTicker(p)}</span><span class="asset-name"><strong>${escapeHtml(p.name)}</strong><small>${friendlyTicker(p)} · ${escapeHtml(p.type)}</small>${action}</span></div></td><td data-label="Bróker">${broker?`<span class="tag">${escapeHtml(broker)}</span>`:`<span class="quote-meta">Sin asignar</span>`}</td><td data-label="Cantidad">${effectiveQuantity(p).toLocaleString("es-ES",{maximumFractionDigits:6})}</td><td data-label="Compra">${formatPurchaseDate(p.purchaseDate)}</td><td data-label="Precio medio" data-sensitive>${euroExact.format(effectiveAvgCost(p))}</td><td data-label="Cotización" data-sensitive>${euroExact.format(p.price)}<small class="quote-meta ${p.quoteStatus==="unavailable"?"quote-error":""}" title="${escapeHtml(quoteStatusTitle(p))}">${quoteStatusLabel(p)}</small></td><td data-label="Valor" data-sensitive><strong>${euro.format(value(p))}</strong><small class="quote-meta">${weightPct} % de cartera</small></td><td data-label="Resultado" class="${resultClass}"><button type="button" class="result-cell-toggle" data-toggle-result-mode title="${resultTitle}" aria-label="${resultTitle}">${resultContent}</button></td><td data-label="Acciones"><div class="row-actions"><button class="edit-button" data-edit-position="${i}" title="Editar">Editar</button><button class="delete-button" data-delete-position="${i}" title="Eliminar">×</button></div></td></tr>`;
   }).join(""):`<tr><td colspan="9" class="empty-state">${state.positions.length?"No hay activos que coincidan con la búsqueda.":"Aún no hay posiciones guardadas. Importa el CSV de tu bróker."}</td></tr>`;
   const countBase=positionQuery?`${visiblePositions.length} de ${state.positions.length} posiciones`:`${state.positions.length} posiciones`;
   document.getElementById("portfolioCount").textContent=passiveIncome>0?`${countBase} · Dividendos/intereses: ${euroExact.format(passiveIncome)}`:countBase;
@@ -434,7 +462,7 @@ function renderCashflow(){
     const typeBadge=isPersonal
       ?`<span class="tag ${t.type}">${t.type==="income"?"Ingreso":"Gasto"}</span>`
       :`<span class="tag">${isBrokerSource(t.source)||normalizeHeader(t.category)==="inversion"?"Inversión":"Traspaso"}</span>`;
-    return `<tr><td>${new Date(t.date+"T00:00").toLocaleDateString("es-ES",{day:"2-digit",month:"short",year:"numeric"})}</td><td><strong>${escapeHtml(t.description)}</strong></td><td><button type="button" class="tag category-tag-button" data-quick-category="${index}" title="Cambiar categoría">${escapeHtml(t.category)}</button></td><td>${typeBadge}</td><td data-sensitive class="${t.type==="income"?"positive":""}"><strong>${t.type==="income"?"+":"-"}${euroExact.format(t.amount)}</strong></td><td><div class="row-actions"><button class="edit-button" data-edit-transaction="${index}" title="Editar">Editar</button><button class="delete-button" data-delete-transaction="${index}" title="Eliminar">×</button></div></td></tr>`;
+    return `<tr><td data-label="Fecha">${new Date(t.date+"T00:00").toLocaleDateString("es-ES",{day:"2-digit",month:"short",year:"numeric"})}</td><td data-label="Concepto"><strong>${escapeHtml(t.description)}</strong></td><td data-label="Categoría"><button type="button" class="tag category-tag-button" data-quick-category="${index}" title="Cambiar categoría">${escapeHtml(t.category)}</button></td><td data-label="Tipo">${typeBadge}</td><td data-label="Importe" data-sensitive class="${t.type==="income"?"positive":""}"><strong>${t.type==="income"?"+":"-"}${euroExact.format(t.amount)}</strong></td><td data-label="Acciones"><div class="row-actions"><button class="edit-button" data-edit-transaction="${index}" title="Editar">Editar</button><button class="delete-button" data-delete-transaction="${index}" title="Eliminar">×</button></div></td></tr>`;
   }).join(""):`<tr><td colspan="6" class="empty-state">No hay movimientos para este periodo o búsqueda.</td></tr>`;
   renderExpenseCategories(periodTransactions,periodLabels[selectedPeriod]);
   renderBudgets();
@@ -609,9 +637,15 @@ function setRangeControls(){
 async function loadSeries(position,range){
   const cacheKey=`${position.symbol}:${range}`;
   const cached=quoteSeriesCache[cacheKey];
-  if(cached&&Date.now()-cached.savedAt<5*60*1000)return cached.prices;
+  const cacheTtl=isMarketClosedNow()?12*60*60*1000:5*60*1000;
+  if(cached&&Date.now()-cached.savedAt<cacheTtl)return cached.prices;
 
   if(range==="1d"||range==="1w"){
+    if(isMarketClosedNow()){
+      const daily=historicalCache[position.symbol]?.prices||[];
+      const cutoff=rangeStart(range);
+      return daily.filter(row=>new Date(row.date).getTime()>=cutoff);
+    }
     const kind=position.type==="crypto"?"crypto":"stock";
     const response=await fetch(`/api/series?kind=${kind}&symbol=${encodeURIComponent(position.symbol)}&range=${range}`);
     if(!response.ok)throw new Error("Cotización histórica no disponible");
@@ -629,8 +663,7 @@ async function loadSeries(position,range){
     const data=await response.json();
     prices=Array.isArray(data.prices)?data.prices:[];
   }
-  const cutoff=rangeStart(range);
-  return prices.filter(row=>new Date(row.date).getTime()>=cutoff);
+  return prices;
 }
 
 function priceFromSeries(prices,timestamp){
@@ -642,34 +675,90 @@ function priceFromSeries(prices,timestamp){
   return result;
 }
 
-function quantityAtDate(position,timestamp){
-  const events=state.tradeEvents.filter(event=>event.symbol===position.symbol&&event.date);
+function holdingAtDate(position,dayKey){
+  const symbol=String(position.symbol||"").toUpperCase();
+  const events=state.tradeEvents.filter(event=>String(event.symbol||"").toUpperCase()===symbol&&event.date);
   if(!events.length){
-    return position.purchaseDate&&timestamp<new Date(position.purchaseDate+"T00:00:00").getTime()?0:effectiveQuantity(position);
+    const visible=!(position.purchaseDate&&dayKey<position.purchaseDate);
+    return visible?{quantity:effectiveQuantity(position),cost:cost(position)}:{quantity:0,cost:0};
   }
-  const currentRawQuantity=events.reduce((quantity,event)=>quantity+(event.type==="sell"?-1:1)*(Number(event.quantity)||0),0);
-  if(currentRawQuantity<=0)return 0;
-  const scale=effectiveQuantity(position)/currentRawQuantity;
-  const historicalRawQuantity=events.filter(event=>new Date(event.date+"T23:59:59").getTime()<=timestamp).reduce((quantity,event)=>quantity+(event.type==="sell"?-1:1)*(Number(event.quantity)||0),0);
-  return Math.max(0,historicalRawQuantity*scale);
+  const chrono=events.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  const rawAt=limitDay=>{
+    let rawQuantity=0,rawCost=0;
+    chrono.forEach(event=>{
+      if(limitDay&&String(event.date)>limitDay)return;
+      const quantity=Number(event.quantity)||0;
+      const price=Number(event.price)||0;
+      if(event.type==="sell"){
+        if(rawQuantity>0)rawCost-=rawCost*Math.min(quantity,rawQuantity)/rawQuantity;
+        rawQuantity=Math.max(0,rawQuantity-quantity);
+      }else if(event.type==="buy"){
+        rawQuantity+=quantity;
+        rawCost+=quantity*price;
+      }
+    });
+    return {rawQuantity,rawCost};
+  };
+  const current=rawAt();
+  if(!(current.rawQuantity>0))return {quantity:0,cost:0};
+  const quantityScale=effectiveQuantity(position)/current.rawQuantity;
+  const costScale=current.rawCost>0?cost(position)/current.rawCost:null;
+  const historical=rawAt(dayKey);
+  const quantity=Math.max(0,historical.rawQuantity*quantityScale);
+  return {quantity,cost:costScale!==null?Math.max(0,historical.rawCost*costScale):quantity*effectiveAvgCost(position)};
 }
 
-async function loadPortfolioSeries(range){
+function quantityAtDate(position,timestamp){
+  return holdingAtDate(position,new Date(timestamp).toISOString().slice(0,10)).quantity;
+}
+
+async function loadPortfolioPoints(range){
+  const cutoff=rangeStart(range);
+  const intraday=range==="1d"||range==="1w";
   const seriesByPosition=await Promise.all(state.positions.map(async position=>{
     try{return {position,prices:await loadSeries(position,range)};}catch{return {position,prices:[]};}
   }));
-  const timestamps=[...new Set(seriesByPosition.flatMap(item=>item.prices.map(row=>new Date(row.date).getTime()).filter(Number.isFinite)))].sort((a,b)=>a-b);
-  const cutoff=rangeStart(range);
-  const filtered=timestamps.filter(timestamp=>timestamp>=cutoff);
-  const intraday=range==="1d"||range==="1w";
-  return filtered.map(timestamp=>({
-    date:intraday?new Date(timestamp).toISOString():new Date(timestamp).toISOString().slice(0,10),
-    price:seriesByPosition.reduce((total,item)=>{
-      const historicalPrice=priceFromSeries(item.prices,timestamp);
-      if(historicalPrice===null)return total;
-      return total+quantityAtDate(item.position,timestamp)*historicalPrice;
-    },0)
-  })).filter(point=>point.price>0);
+  const usable=seriesByPosition.map(({position,prices})=>{
+    const clean=prices.filter(row=>Number.isFinite(new Date(row.date).getTime())&&Number.isFinite(Number(row.price)));
+    if(!clean.length){
+      const fallback=Number(position.price);
+      return fallback>0?{position,prices:[{date:new Date(cutoff).toISOString(),price:fallback}]}:{position,prices:[]};
+    }
+    const firstTime=Math.min(...clean.map(row=>new Date(row.date).getTime()));
+    if(firstTime<=cutoff)return {position,prices:clean};
+    const firstRow=clean.find(row=>new Date(row.date).getTime()===firstTime);
+    const anchor=Number(firstRow?.price);
+    if(!(anchor>0))return {position,prices:clean};
+    return {position,prices:[{date:new Date(cutoff).toISOString(),price:anchor},...clean]};
+  }).filter(item=>item.prices.length);
+  const timestamps=[...new Set(usable.flatMap(item=>item.prices.map(row=>new Date(row.date).getTime()).filter(Number.isFinite)))].sort((a,b)=>a-b);
+  const points=timestamps.filter(timestamp=>timestamp>=cutoff).map(timestamp=>{
+    let totalValue=0,totalCost=0;
+    usable.forEach(({position,prices})=>{
+      const historicalPrice=priceFromSeries(prices,timestamp);
+      if(historicalPrice===null)return;
+      const holding=holdingAtDate(position,new Date(timestamp).toISOString().slice(0,10));
+      totalValue+=holding.quantity*historicalPrice;
+      totalCost+=holding.cost;
+    });
+    return {
+      date:intraday?new Date(timestamp).toISOString():new Date(timestamp).toISOString().slice(0,10),
+      value:totalValue,
+      cost:totalCost
+    };
+  }).filter(point=>point.value>0);
+  const currentValue=state.positions.reduce((total,p)=>total+value(p),0);
+  const currentCost=state.positions.reduce((total,p)=>total+cost(p),0);
+  if(currentValue>0&&currentCost>0){
+    const nowPoint={
+      date:intraday?new Date().toISOString():new Date().toISOString().slice(0,10),
+      value:currentValue,
+      cost:currentCost
+    };
+    if(points.length&&points[points.length-1].date===nowPoint.date)points[points.length-1]=nowPoint;
+    else points.push(nowPoint);
+  }
+  return points;
 }
 
 function getChartTooltip(canvas){
@@ -688,6 +777,41 @@ function hideChartTooltip(){
   if(sharedChartTooltip)sharedChartTooltip.hidden=true;
 }
 
+function tradeMarkerLabel(events){
+  const buys=events.filter(event=>event.type==="buy").length;
+  const sells=events.filter(event=>event.type==="sell").length;
+  if(buys&&sells)return `${buys>1?`${buys} compras`:"Compra"} + ${sells>1?`${sells} ventas`:"venta"}`;
+  if(sells)return sells>1?`${sells} ventas`:"Venta";
+  return buys>1?`${buys} compras`:"Compra";
+}
+
+function markerAtPoint(chart,x,y){
+  if(!chart?.markers?.length)return null;
+  return chart.markers.find(marker=>{
+    const rect=marker.labelRect;
+    if(rect&&x>=rect.x-4&&x<=rect.x+rect.w+4&&y>=rect.y-4&&y<=rect.y+rect.h+4)return true;
+    return chart.markerStyle!=="axis"&&Math.abs(x-marker.x)<=6&&y>=chart.top&&y<=chart.height-chart.bottom;
+  })||null;
+}
+
+function redrawChart(canvas,hoverIndex=null,activeMarkerIndex=null){
+  const chart=canvas.chartInteraction;
+  if(!chart)return;
+  drawSeriesChart(canvas,chart.series,chart.formatValue,chart.tooltipLabel,hoverIndex,chart.zeroLine,chart.markers,activeMarkerIndex,chart.markerStyle);
+}
+
+function selectedMarkerIndex(canvas){
+  if(!selectedTradeMarker||selectedTradeMarker.canvas!==canvas)return null;
+  const index=canvas.chartInteraction?.markers?.findIndex(marker=>marker.day===selectedTradeMarker.day);
+  return index>=0?index:null;
+}
+
+function placeChartTooltip(tooltip,event){
+  tooltip.hidden=false;
+  tooltip.style.left=`${Math.max(8,Math.min(event.clientX+12,window.innerWidth-tooltip.offsetWidth-8))}px`;
+  tooltip.style.top=`${Math.max(8,Math.min(event.clientY-tooltip.offsetHeight-12,window.innerHeight-tooltip.offsetHeight-8))}px`;
+}
+
 function showChartTooltip(event){
   const canvas=event.currentTarget;
   const chart=canvas.chartInteraction;
@@ -699,8 +823,27 @@ function showChartTooltip(event){
   const x=event.clientX-rect.left;
   const y=event.clientY-rect.top;
   const plotWidth=rect.width-chart.left-chart.right;
+  const activeIndex=selectedMarkerIndex(canvas);
+  const marker=markerAtPoint(chart,x,y);
+  if(marker){
+    canvas.style.cursor="pointer";
+    if(chart.activeMarkerIndex!==marker.index)redrawChart(canvas,null,marker.index);
+    const dayLabel=new Date(`${marker.day}T00:00`).toLocaleDateString("es-ES",{day:"2-digit",month:"short",year:"numeric"});
+    const parts=["buy","sell"].map(type=>{
+      const items=marker.events.filter(item=>item.type===type);
+      if(!items.length)return "";
+      const quantity=items.reduce((sum,item)=>sum+(Number(item.quantity)||0),0);
+      const total=items.reduce((sum,item)=>sum+(Number(item.quantity)||0)*(Number(item.price)||0),0);
+      return `${type==="buy"?"Compra":"Venta"}: ${quantity.toLocaleString("es-ES",{maximumFractionDigits:6})} uds · ${euroExact.format(total)}`;
+    }).filter(Boolean).join(" · ");
+    const tooltip=getChartTooltip(canvas);
+    tooltip.textContent=`${dayLabel} · ${parts}`;
+    placeChartTooltip(tooltip,event);
+    return;
+  }
+  canvas.style.cursor="crosshair";
   if(x<chart.left||x>rect.width-chart.right||y<chart.top||y>rect.height-chart.bottom){
-    if(chart.hoverIndex!==null)drawSeriesChart(canvas,chart.series,chart.formatValue,chart.tooltipLabel,null,chart.zeroLine);
+    if(chart.hoverIndex!==null||chart.activeMarkerIndex!==activeIndex)redrawChart(canvas,null,activeIndex);
     hideChartTooltip();
     return;
   }
@@ -708,11 +851,11 @@ function showChartTooltip(event){
   const selected=chart.points[index];
   const tolerance=Math.max(22,(rect.height-chart.top-chart.bottom)*0.18);
   if(Math.abs(y-selected.y)>tolerance){
-    if(chart.hoverIndex!==null)drawSeriesChart(canvas,chart.series,chart.formatValue,chart.tooltipLabel,null,chart.zeroLine);
+    if(chart.hoverIndex!==null||chart.activeMarkerIndex!==activeIndex)redrawChart(canvas,null,activeIndex);
     hideChartTooltip();
     return;
   }
-  if(chart.hoverIndex!==index)drawSeriesChart(canvas,chart.series,chart.formatValue,chart.tooltipLabel,index,chart.zeroLine);
+  if(chart.hoverIndex!==index||chart.activeMarkerIndex!==activeIndex)redrawChart(canvas,index,activeIndex);
   const point=chart.series[index];
   const date=new Date(point.date);
   const isIntraday=/T\d{2}:\d{2}/.test(String(point.date));
@@ -721,19 +864,71 @@ function showChartTooltip(event){
     :date.toLocaleDateString("es-ES",{day:"2-digit",month:"short",year:"numeric"});
   const tooltip=getChartTooltip(canvas);
   tooltip.textContent=`${dateLabel} · ${chart.tooltipLabel}: ${chart.formatValue(point.price)}`;
-  tooltip.hidden=false;
-  tooltip.style.left=`${Math.max(8,Math.min(event.clientX+12,window.innerWidth-tooltip.offsetWidth-8))}px`;
-  tooltip.style.top=`${Math.max(8,Math.min(event.clientY-tooltip.offsetHeight-12,window.innerHeight-tooltip.offsetHeight-8))}px`;
+  placeChartTooltip(tooltip,event);
 }
 
 function clearChartTooltip(event){
   const canvas=event.currentTarget;
   const chart=canvas.chartInteraction;
-  if(chart&&chart.hoverIndex!==null)drawSeriesChart(canvas,chart.series,chart.formatValue,chart.tooltipLabel,null,chart.zeroLine);
+  const activeIndex=selectedMarkerIndex(canvas);
+  if(chart&&(chart.hoverIndex!==null||chart.activeMarkerIndex!==activeIndex))redrawChart(canvas,null,activeIndex);
+  canvas.style.cursor="crosshair";
   hideChartTooltip();
 }
 
-function drawSeriesChart(canvas,series,formatValue,tooltipLabel="Cotización",hoverIndex=null,zeroLine=false){
+function hideTradePopover(){
+  const previousCanvas=selectedTradeMarker?.canvas;
+  selectedTradeMarker=null;
+  const popover=document.getElementById("tradePopover");
+  if(popover)popover.hidden=true;
+  if(previousCanvas?.chartInteraction)redrawChart(previousCanvas,null,null);
+}
+
+function showTradePopover(canvas,marker){
+  const popover=document.getElementById("tradePopover");
+  if(!popover)return;
+  selectedTradeMarker={canvas,day:marker.day};
+  hideChartTooltip();
+  const dayLabel=new Date(`${marker.day}T00:00`).toLocaleDateString("es-ES",{day:"2-digit",month:"long",year:"numeric"});
+  const rows=marker.events.map(event=>{
+    const quantity=Number(event.quantity)||0;
+    const price=Number(event.price)||0;
+    const isSell=event.type==="sell";
+    const broker=String(event.broker||(activeDetailPosition?positionBrokerLabel(activeDetailPosition):"")||"").trim();
+    const symbol=String(event.symbol||"").trim();
+    const showName=symbol&&(!activeDetailPosition||symbol.toUpperCase()!==String(activeDetailPosition.symbol||"").toUpperCase());
+    const name=showName?(state.positions.find(p=>String(p.symbol||"").toUpperCase()===symbol.toUpperCase())?.name||symbol):"";
+    const title=[isSell?"Venta":"Compra",name,broker].filter(Boolean).join(" · ");
+    return `<div class="trade-row"><div class="trade-row-head"><strong>${escapeHtml(title)}</strong><span class="${isSell?"negative":""}" data-sensitive>${isSell?"−":""}${euroExact.format(quantity*price)}</span></div><div class="trade-row-meta"><span>${quantity.toLocaleString("es-ES",{maximumFractionDigits:6})} uds</span><span data-sensitive>${euroExact.format(price)} / ud</span></div></div>`;
+  }).join("");
+  const summary=marker.events.length>1?["buy","sell"].map(type=>{
+    const items=marker.events.filter(event=>event.type===type);
+    if(!items.length)return "";
+    const quantity=items.reduce((sum,event)=>sum+(Number(event.quantity)||0),0);
+    const amount=items.reduce((sum,event)=>sum+(Number(event.quantity)||0)*(Number(event.price)||0),0);
+    return `<div class="trade-summary"><span>${type==="buy"?"Compras":"Ventas"} · ${quantity.toLocaleString("es-ES",{maximumFractionDigits:6})} uds · ${euroExact.format(amount/quantity)} / ud</span><strong data-sensitive>${euroExact.format(amount)}</strong></div>`;
+  }).join(""):"";
+  popover.innerHTML=`<div class="trade-popover-head"><div><strong>${tradeMarkerLabel(marker.events)}</strong><small>${dayLabel}</small></div><button type="button" class="trade-popover-close" aria-label="Cerrar detalle de operación">×</button></div><div class="trade-popover-body">${rows}${summary}</div>`;
+  popover.hidden=false;
+  const canvasRect=canvas.getBoundingClientRect();
+  const popoverWidth=popover.offsetWidth;
+  const popoverHeight=popover.offsetHeight;
+  popover.style.left=`${Math.max(8,Math.min(canvasRect.left+marker.x-popoverWidth/2,window.innerWidth-popoverWidth-8))}px`;
+  popover.style.top=`${Math.max(8,Math.min(canvasRect.top+8,window.innerHeight-popoverHeight-8))}px`;
+  redrawChart(canvas,null,marker.index);
+}
+
+function handleChartClick(event){
+  const canvas=event.currentTarget;
+  const chart=canvas.chartInteraction;
+  if(!chart||!chart.markers?.length)return;
+  const rect=canvas.getBoundingClientRect();
+  const marker=markerAtPoint(chart,event.clientX-rect.left,event.clientY-rect.top);
+  if(marker)showTradePopover(canvas,marker);
+  else hideTradePopover();
+}
+
+function drawSeriesChart(canvas,series,formatValue,tooltipLabel="Cotización",hoverIndex=null,zeroLine=false,markers=null,activeMarkerIndex=null,markerStyle="line"){
   const rect=canvas.getBoundingClientRect();
   if(!rect.width||!rect.height)return;
   if(hoverIndex===null)hideChartTooltip();
@@ -741,12 +936,16 @@ function drawSeriesChart(canvas,series,formatValue,tooltipLabel="Cotización",ho
   canvas.width=rect.width*dpr;canvas.height=rect.height*dpr;
   const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
   const width=rect.width,height=rect.height;
-  const left=48,right=8,top=12,bottom=22;
-  canvas.chartInteraction={series,formatValue,tooltipLabel,points:[],left,right,top,bottom,hoverIndex,zeroLine};
+  const left=48,right=8,top=14,bottom=26;
+  canvas.chartInteraction={series,formatValue,tooltipLabel,points:[],left,right,top,bottom,width,height,hoverIndex,zeroLine,markers:[],activeMarkerIndex,markerStyle};
   if(!chartTooltipBound.has(canvas)){
     canvas.addEventListener("pointermove",showChartTooltip);
     canvas.addEventListener("pointerleave",clearChartTooltip);
     chartTooltipBound.add(canvas);
+  }
+  if(!chartClickBound.has(canvas)){
+    canvas.addEventListener("click",handleChartClick);
+    chartClickBound.add(canvas);
   }
   ctx.clearRect(0,0,width,height);
   const dark=document.documentElement.dataset.theme==="dark";
@@ -769,6 +968,8 @@ function drawSeriesChart(canvas,series,formatValue,tooltipLabel="Cotización",ho
   const values=series.map(point=>point.price);
   let min=Math.min(...values),max=Math.max(...values);
   if(min===max){min*=.99;max*=1.01;}
+  const padding=(max-min)*.06||Math.abs(max)*.01||1;
+  min-=padding;max+=padding;
   const span=max-min||1;
   const points=series.map((point,index)=>({
     x:left+index*(width-left-right)/Math.max(series.length-1,1),
@@ -792,6 +993,82 @@ function drawSeriesChart(canvas,series,formatValue,tooltipLabel="Cotización",ho
   }
   ctx.beginPath();points.forEach((point,index)=>index?ctx.lineTo(point.x,point.y):ctx.moveTo(point.x,point.y));
   ctx.strokeStyle=lineColor;ctx.lineWidth=2;ctx.stroke();
+  const markerItems=[];
+  if(markers?.length&&series.length){
+    const firstDay=String(series[0].date).slice(0,10);
+    const lastDay=String(series[series.length-1].date).slice(0,10);
+    ctx.font="600 9px Segoe UI";
+    markers.forEach((marker,index)=>{
+      const markerDay=String(marker.day).slice(0,10);
+      if(markerDay<firstDay||markerDay>lastDay)return;
+      const markerIndex=Math.max(0,series.findIndex(point=>String(point.date).slice(0,10)>=markerDay));
+      const x=points[markerIndex]?.x??left;
+      const buys=marker.events.some(event=>event.type==="buy");
+      const sells=marker.events.some(event=>event.type==="sell");
+      const labelText=tradeMarkerLabel(marker.events);
+      const color=buys&&sells?(dark?"#b3a4e8":"#8b7bc9"):sells?(dark?"#ee8585":"#c85d5d"):(dark?"#e0aa62":"#c28532");
+      const labelWidth=ctx.measureText(labelText).width+20;
+      if(markerStyle==="axis"&&markerItems.length&&x-markerItems[markerItems.length-1].x<9){
+        const last=markerItems[markerItems.length-1];
+        last.events=last.events.concat(marker.events);
+        last.labelText=tradeMarkerLabel(last.events);
+        last.hasBuy=last.hasBuy||buys;last.hasSell=last.hasSell||sells;
+        last.color=last.hasBuy&&last.hasSell?(dark?"#b3a4e8":"#8b7bc9"):last.hasSell?(dark?"#ee8585":"#c85d5d"):(dark?"#e0aa62":"#c28532");
+        return;
+      }
+      markerItems.push({...marker,x,index,labelText,labelWidth,color,hasBuy:buys,hasSell:sells,labelX:0,labelY:0,labelRect:null});
+    });
+    if(markerStyle==="axis"){
+      const markerY=height-bottom+5;
+      markerItems.forEach((item,position)=>{
+        item.index=position;
+        item.labelRect={x:item.x-7,y:height-bottom-1,w:14,h:13};
+        const active=item.index===activeMarkerIndex;
+        const size=active?6:4.5;
+        ctx.save();
+        if(active){ctx.fillStyle=dark?"rgba(224,170,98,.2)":"rgba(194,133,50,.16)";ctx.beginPath();ctx.arc(item.x,markerY,9,0,Math.PI*2);ctx.fill();}
+        ctx.fillStyle=item.color;
+        ctx.beginPath();
+        if(item.hasBuy&&item.hasSell){
+          ctx.moveTo(item.x,markerY-size);ctx.lineTo(item.x+size,markerY);ctx.lineTo(item.x,markerY+size);ctx.lineTo(item.x-size,markerY);
+        }else if(item.hasSell){
+          ctx.moveTo(item.x-size,markerY-size*.6);ctx.lineTo(item.x+size,markerY-size*.6);ctx.lineTo(item.x,markerY+size);
+        }else{
+          ctx.moveTo(item.x,markerY-size);ctx.lineTo(item.x+size,markerY+size*.6);ctx.lineTo(item.x-size,markerY+size*.6);
+        }
+        ctx.closePath();ctx.fill();ctx.restore();
+      });
+    }else{
+      let previousRight=-Infinity,labelRow=0;
+      markerItems.forEach(item=>{
+        const labelX=Math.max(left,Math.min(item.x-item.labelWidth/2,width-right-item.labelWidth));
+        if(labelX<previousRight+6)labelRow=Math.min(labelRow+1,2);
+        else labelRow=0;
+        previousRight=labelX+item.labelWidth;
+        item.labelX=labelX;item.labelY=top+2+labelRow*18;
+        item.labelRect={x:labelX,y:item.labelY,w:item.labelWidth,h:16};
+      });
+      markerItems.forEach(item=>{
+        const active=item.index===activeMarkerIndex;
+        ctx.save();
+        ctx.strokeStyle=item.color;ctx.lineWidth=active?2:1;ctx.setLineDash([4,3]);
+        ctx.beginPath();ctx.moveTo(item.x,top);ctx.lineTo(item.x,height-bottom);ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle=item.color;ctx.shadowColor="rgba(24,36,31,.24)";ctx.shadowBlur=active?8:4;ctx.shadowOffsetY=2;
+        ctx.beginPath();
+        if(ctx.roundRect)ctx.roundRect(item.labelX,item.labelY,item.labelWidth,16,8);
+        else ctx.rect(item.labelX,item.labelY,item.labelWidth,16);
+        ctx.fill();
+        ctx.shadowColor="transparent";ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+        ctx.fillStyle=dark?"#19221d":"#fff";
+        ctx.beginPath();ctx.arc(item.labelX+8,item.labelY+8,2.5,0,Math.PI*2);ctx.fill();
+        ctx.textAlign="left";ctx.font="600 9px Segoe UI";
+        ctx.fillText(item.labelText,item.labelX+14,item.labelY+11);
+        ctx.textAlign="left";ctx.restore();
+      });
+    }
+  }
+  canvas.chartInteraction.markers=markerItems;
   if(Number.isInteger(hoverIndex)&&points[hoverIndex]){
     const point=points[hoverIndex];
     ctx.save();
@@ -809,49 +1086,79 @@ function drawSeriesChart(canvas,series,formatValue,tooltipLabel="Cotización",ho
   });
 }
 
-async function drawPortfolioChart(canvasId,range,labelId,tooltipLabel){
-  const canvas=document.getElementById(canvasId);
-  if(!canvas)return;
-  const label=document.getElementById(labelId);
-  if(label)label.textContent=`${rangeLabel(range)} · cotizaciones históricas`;
-  try{
-    const series=await loadPortfolioSeries(range);
-    drawSeriesChart(canvas,series,value=>euro.format(value),tooltipLabel);
-  }catch{
-    drawSeriesChart(canvas,[],value=>euro.format(value),tooltipLabel);
-  }
-}
-
-function drawChart(){
-  return drawPortfolioChart("wealthChart",chartState.wealth,"wealthRangeLabel","Patrimonio");
-}
-
-function drawPortfolioValueChart(){
-  return drawPortfolioChart("portfolioChart",chartState.portfolio,"portfolioRangeLabel","Valor de cartera");
-}
-
-async function loadPortfolioReturnSeries(range){
-  const series=await loadPortfolioSeries(range);
-  const costBasis=state.positions.reduce((sum,position)=>sum+cost(position),0);
-  if(!costBasis)return series.map(point=>({...point,price:0}));
-  return series.map(point=>({...point,price:(point.price/costBasis-1)*100}));
-}
+const screenCharts={
+  overview:{canvas:"wealthChart",label:"overviewChartLabel",rangeKey:"wealth",tooltip:"Patrimonio",periodReturn:"overviewChartReturn"},
+  portfolio:{canvas:"portfolioChart",label:"portfolioRangeLabel",rangeKey:"portfolio",tooltip:"Valor de cartera",periodReturn:"portfolioChartReturn"}
+};
 
 function formatReturnPercent(value){
   return `${value>=0?"+":""}${value.toFixed(1).replace(".",",")} %`;
 }
 
-async function drawReturnChart(){
-  const canvas=document.getElementById("returnChart");
+function updateChartToggleButtons(){
+  document.querySelectorAll("[data-chart-mode-toggle]").forEach(button=>{
+    const isReturn=chartModes[button.dataset.chartModeToggle]==="return";
+    button.textContent=isReturn?"Rentabilidad (%)":"Total (€)";
+    button.setAttribute("aria-pressed",String(isReturn));
+    button.title=isReturn?"Mostrar el valor total en euros":"Mostrar la rentabilidad porcentual";
+  });
+}
+
+function periodReturnPercent(points){
+  const valid=points.filter(point=>point.cost>0);
+  if(valid.length<2)return null;
+  const pointReturn=point=>(point.value-point.cost)/point.cost*100;
+  return pointReturn(valid[valid.length-1])-pointReturn(valid[0]);
+}
+
+function portfolioTradeMarkers(){
+  const byDay=new Map();
+  state.tradeEvents.forEach(event=>{
+    if((event.type!=="buy"&&event.type!=="sell")||!event.date)return;
+    const day=String(event.date).slice(0,10);
+    if(!byDay.has(day))byDay.set(day,[]);
+    byDay.get(day).push(event);
+  });
+  return [...byDay.entries()].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).map(([day,events])=>({day,events}));
+}
+
+async function drawScreenChart(scope){
+  const config=screenCharts[scope];
+  if(!config)return;
+  const canvas=document.getElementById(config.canvas);
   if(!canvas)return;
-  const label=document.getElementById("returnRangeLabel");
-  if(label)label.textContent=`${rangeLabel(chartState.return)} · % sobre el coste`;
+  const range=chartState[config.rangeKey];
+  const isReturn=chartModes[scope]==="return";
+  const formatValue=isReturn?formatReturnPercent:(value=>euro.format(value));
+  const tooltipLabel=isReturn?"Rentabilidad":config.tooltip;
+  const label=document.getElementById(config.label);
+  if(label)label.textContent=isReturn?`${rangeLabel(range)} · rentabilidad del periodo`:`${rangeLabel(range)} · total en euros`;
+  const periodReturnElement=document.getElementById(config.periodReturn);
+  if(periodReturnElement)periodReturnElement.hidden=!isReturn;
+  updateChartToggleButtons();
   try{
-    const series=await loadPortfolioReturnSeries(chartState.return);
-    drawSeriesChart(canvas,series,formatReturnPercent,"Rentabilidad",null,true);
+    const points=await loadPortfolioPoints(range);
+    const series=isReturn
+      ? points.filter(point=>point.cost>0).map(point=>({date:point.date,price:(point.value-point.cost)/point.cost*100}))
+      : points.map(point=>({date:point.date,price:point.value}));
+    drawSeriesChart(canvas,series,formatValue,tooltipLabel,null,isReturn,portfolioTradeMarkers(),null,"axis");
+    const periodReturn=periodReturnPercent(points);
+    if(periodReturnElement&&isReturn){
+      periodReturnElement.textContent=periodReturn===null?"—":formatReturnPercent(periodReturn);
+      periodReturnElement.className=`chart-period-return${periodReturn===null?"":periodReturn>=0?" positive":" negative"}`;
+    }
   }catch{
-    drawSeriesChart(canvas,[],formatReturnPercent,"Rentabilidad",null,true);
+    drawSeriesChart(canvas,[],formatValue,tooltipLabel,null,isReturn,portfolioTradeMarkers(),null,"axis");
+    if(periodReturnElement&&isReturn){periodReturnElement.textContent="—";periodReturnElement.className="chart-period-return";}
   }
+}
+
+function drawChart(){
+  return drawScreenChart("overview");
+}
+
+function drawPortfolioValueChart(){
+  return drawScreenChart("portfolio");
 }
 
 function drawPortfolioAllocation(){
@@ -871,8 +1178,31 @@ function drawPortfolioAllocation(){
   }).join(""):`<p class="empty-state">Añade activos para ver su distribución.</p>`;
 }
 
+function closedMarketQuotesFresh(){
+  const lastAllowedCheck=Date.now()-24*60*60*1000;
+  return state.positions.every(position=>{
+    if(Number.isFinite(Number(position.manualPrice))&&Number(position.manualPrice)>0)return true;
+    if(position.quoteStatus!=="live")return false;
+    const checked=position.quoteCheckedAt?new Date(position.quoteCheckedAt).getTime():0;
+    return checked>=lastAllowedCheck;
+  });
+}
+
 async function refreshQuotes(){
   const status=document.getElementById("marketStatus"),dot=document.getElementById("marketDot");
+  const label=document.getElementById("quoteUpdated");
+  const topLabel=document.getElementById("topQuoteStatus");
+  if(isMarketClosedNow()&&closedMarketQuotesFresh()){
+    const lastChecked=Math.max(0,...state.positions.map(position=>position.quoteCheckedAt?new Date(position.quoteCheckedAt).getTime():0));
+    const time=new Date(lastChecked||Date.now()).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
+    const hint="Fuera de horario de mercado: se reutilizan las últimas cotizaciones guardadas.";
+    status.textContent="Mercado cerrado · cotizaciones guardadas";
+    status.title=hint;
+    dot.style.background="#d69a50";
+    if(label)label.textContent=`Última consulta ${time}`;
+    if(topLabel){topLabel.textContent=`Mercado cerrado · ${time}`;topLabel.title=hint;}
+    return;
+  }
   status.textContent="Actualizando cotizaciones…";
   let live=0,manual=0;
   const unavailable=[];
@@ -907,8 +1237,6 @@ async function refreshQuotes(){
     ?`Cotizaciones · ${live} consultadas / ${manual} manuales${unavailable.length?` / ${unavailable.length} sin datos`:""}`
     :"Sin activos";
   dot.style.background=live?"#36b779":"#d69a50";
-  const label=document.getElementById("quoteUpdated");
-  const topLabel=document.getElementById("topQuoteStatus");
   if(live){
     const updated=new Date();
     const time=updated.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
@@ -932,13 +1260,17 @@ async function resolveYahooSymbol(position){
 
 async function fetchHistoricalPosition(position){
   const today=new Date().toISOString().slice(0,10);
+  const fiveYearsAgo=new Date();
+  fiveYearsAgo.setUTCFullYear(fiveYearsAgo.getUTCFullYear()-5);
+  const startDate=fiveYearsAgo.toISOString().slice(0,10);
+  const fromDate=position.purchaseDate&&position.purchaseDate<startDate?String(position.purchaseDate).slice(0,10):startDate;
   const cache=historicalCache[position.symbol];
-  if(cache?.date===today&&cache.prices)return cache.prices;
+  if(cache?.date===today&&cache.prices&&cache.startDate===fromDate)return cache.prices;
 
   let prices=null;
   try{
     const kind=position.type==="crypto"?"crypto":"stock";
-    const response=await fetch(`/api/history?kind=${kind}&symbol=${encodeURIComponent(position.symbol)}&purchaseDate=${encodeURIComponent(position.purchaseDate||"2024-01-01")}`);
+    const response=await fetch(`/api/history?kind=${kind}&symbol=${encodeURIComponent(position.symbol)}&purchaseDate=${encodeURIComponent(fromDate)}`);
     if(response.ok){
       const data=await response.json();
       prices=Array.isArray(data.prices)?data.prices:null;
@@ -946,7 +1278,7 @@ async function fetchHistoricalPosition(position){
   }catch{}
 
   if(prices?.length){
-    historicalCache[position.symbol]={date:today,prices};
+    historicalCache[position.symbol]={date:today,prices,startDate:fromDate};
     localStorage.setItem(userStorageKey("historicalCache"),JSON.stringify(historicalCache));
   }
   return prices||null;
@@ -990,17 +1322,60 @@ function updateAssetDetailMetrics(position){
   }
 }
 
+function tradeEventsForPosition(position){
+  const symbol=String(position.symbol||"").toUpperCase();
+  const events=state.tradeEvents.filter(event=>String(event.symbol||"").toUpperCase()===symbol&&event.date);
+  const peers=state.positions.filter(p=>String(p.symbol||"").toUpperCase()===symbol);
+  if(peers.length<=1)return events;
+  const broker=positionBrokerLabel(position);
+  const legacyOwner=peers.find(p=>!positionBrokerLabel(p));
+  return events.filter(event=>{
+    const eventBroker=String(event.broker||"").trim();
+    if(broker)return eventBroker===broker||(!eventBroker&&!legacyOwner);
+    return !eventBroker||eventBroker===broker;
+  });
+}
+
+function tradeGroupsForPosition(position){
+  const events=tradeEventsForPosition(position).filter(event=>event.type==="buy"||event.type==="sell");
+  if(!events.length){
+    if(!position.purchaseDate)return [];
+    return [{day:String(position.purchaseDate).slice(0,10),events:[{
+      date:position.purchaseDate,
+      type:"buy",
+      symbol:position.symbol,
+      quantity:effectiveQuantity(position),
+      price:effectiveAvgCost(position),
+      broker:positionBrokerLabel(position)
+    }]}];
+  }
+  const byDay=new Map();
+  events.forEach(event=>{
+    const day=String(event.date).slice(0,10);
+    const broker=String(event.broker||"").trim();
+    const price=Number(event.price)||0;
+    if(!byDay.has(day))byDay.set(day,new Map());
+    const dayGroups=byDay.get(day);
+    const key=`${event.type}|${price}|${broker}`;
+    if(!dayGroups.has(key))dayGroups.set(key,{date:event.date,type:event.type,symbol:event.symbol,broker,quantity:0,price});
+    dayGroups.get(key).quantity+=Number(event.quantity)||0;
+  });
+  return [...byDay.entries()].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).map(([day,dayGroups])=>({day,events:[...dayGroups.values()]}));
+}
+
 async function drawDetailChart(){
   const position=activeDetailPosition;
   if(!position)return;
   const range=chartState.detail;
   const status=document.getElementById("detailChartStatus");
+  hideTradePopover();
   status.textContent=`Cargando histórico · ${rangeLabel(range).toLowerCase()}…`;
   try{
-    const series=await loadSeries(position,range);
+    const cutoff=rangeStart(range);
+    const series=(await loadSeries(position,range)).filter(row=>new Date(row.date).getTime()>=cutoff);
     if(activeDetailPosition!==position||chartState.detail!==range)return;
     status.textContent=series.length?`${series.length} cotizaciones · ${range==="1d"||range==="1w"?"intradía":"cierre diario"}`:"No hay cotizaciones para este periodo";
-    drawSeriesChart(document.getElementById("assetDetailChart"),series,value=>euroExact.format(value));
+    drawSeriesChart(document.getElementById("assetDetailChart"),series,value=>euroExact.format(value),"Cotización",null,false,tradeGroupsForPosition(position));
   }catch(error){
     if(activeDetailPosition!==position)return;
     status.textContent=error.message||"No se pudo cargar el histórico";
@@ -1027,15 +1402,134 @@ async function refreshHistoricalOncePerDay(){
   render();
 }
 
+const newsState={watchlist:[],items:[],loading:false,warnings:[]};
+function loadNewsWatchlist(){
+  const saved=load(userStorageKey("newsWatchlist"),null);
+  if(Array.isArray(saved))newsState.watchlist=saved;
+  else newsState.watchlist=[...new Set(state.positions.map(p=>String(p.symbol||"").toUpperCase()).filter(Boolean))].slice(0,12);
+}
+function newsLabel(symbol){
+  const position=state.positions.find(p=>String(p.symbol||"").toUpperCase()===String(symbol||"").toUpperCase());
+  return position?.name||symbol;
+}
+function renderNewsWatchlist(){
+  const container=document.getElementById("newsWatchlist");
+  if(!container)return;
+  const symbols=[...new Set([...state.positions.map(p=>String(p.symbol||"").toUpperCase()).filter(Boolean),...newsState.watchlist])];
+  container.innerHTML=symbols.map(symbol=>{
+    const active=newsState.watchlist.includes(symbol);
+    return `<button type="button" class="news-chip${active?" active":""}" data-news-symbol="${escapeHtml(symbol)}" aria-pressed="${active}" title="${escapeHtml(newsLabel(symbol))}">${escapeHtml(newsLabel(symbol))}</button>`;
+  }).join("")||`<span class="empty-state">Añade activos a tu cartera para seguir sus noticias.</span>`;
+}
+function renderNewsItems(){
+  const container=document.getElementById("newsList");
+  if(!container)return;
+  const subtitle=document.getElementById("newsSubtitle");
+  if(subtitle)subtitle.textContent=newsState.watchlist.length?`${newsState.items.length} noticias de ${newsState.watchlist.length} activos seguidos`:"Últimas noticias de mercados";
+  if(newsState.loading){container.innerHTML=`<p class="empty-state">Cargando noticias…</p>`;return;}
+  if(!newsState.items.length){container.innerHTML=`<p class="empty-state">No hay noticias disponibles ahora. Prueba a actualizar más tarde.</p>`;return;}
+  container.innerHTML=newsState.items.map(item=>{
+    const date=item.published?new Date(item.published).toLocaleDateString("es-ES",{day:"2-digit",month:"short",year:"numeric"}):"";
+    const label=item.symbol?newsLabel(item.symbol):"Mercados";
+    return `<article class="news-item"><div class="news-item-meta"><span class="news-tag">${escapeHtml(label)}</span><span>${escapeHtml(item.source||"Fuente")} · ${escapeHtml(date)}</span></div><a href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer" class="news-item-title">${escapeHtml(item.title)}</a></article>`;
+  }).join("");
+}
+async function renderNewsView(refresh=false){
+  if(!newsState.watchlist.length)loadNewsWatchlist();
+  renderNewsWatchlist();
+  renderNewsItems();
+  if(newsState.loaded&&!refresh)return;
+  newsState.loading=true;newsState.loaded=true;
+  renderNewsItems();
+  try{
+    const params=new URLSearchParams({
+      symbols:newsState.watchlist.join(","),
+      names:JSON.stringify(newsState.watchlist.map(symbol=>newsLabel(symbol)))
+    });
+    if(refresh)params.set("refresh","1");
+    const response=await fetch(`/api/news?${params}`,{credentials:"same-origin"});
+    const data=await readApiJson(response);
+    if(!response.ok)throw new Error(data.error||"No se pudieron cargar las noticias.");
+    newsState.items=Array.isArray(data.items)?data.items:[];
+    newsState.warnings=Array.isArray(data.warnings)?data.warnings:[];
+  }catch{
+    newsState.items=[];
+  }finally{
+    newsState.loading=false;
+    renderNewsItems();
+  }
+}
+document.getElementById("newsWatchlist").addEventListener("click",event=>{
+  const chip=event.target.closest("[data-news-symbol]");
+  if(!chip)return;
+  const symbol=chip.dataset.newsSymbol;
+  if(newsState.watchlist.includes(symbol))newsState.watchlist=newsState.watchlist.filter(item=>item!==symbol);
+  else newsState.watchlist.push(symbol);
+  localStorage.setItem(userStorageKey("newsWatchlist"),JSON.stringify(newsState.watchlist));
+  renderNewsView(true);
+});
+document.getElementById("refreshNews").addEventListener("click",()=>renderNewsView(true));
+function renderDigest(heading,bodyHtml){
+  const digest=document.getElementById("newsDigest");
+  if(!digest)return;
+  digest.hidden=false;
+  digest.innerHTML=`<div class="digest-head"><span class="digest-icon">✦</span><div><strong>${escapeHtml(heading)}</strong><small>Resumen automático de titulares públicos · no es asesoramiento financiero</small></div></div><div class="digest-body">${bodyHtml}</div>`;
+}
+function localNewsDigestHtml(){
+  const groups=new Map();
+  newsState.items.slice(0,24).forEach(item=>{
+    const key=item.symbol||"Mercados";
+    if(!groups.has(key))groups.set(key,[]);
+    if(groups.get(key).length<4)groups.get(key).push(item);
+  });
+  return [...groups.entries()].map(([symbol,items])=>{
+    const date=item=>item.published?new Date(item.published).toLocaleDateString("es-ES",{day:"2-digit",month:"short"}):"";
+    return `<section class="digest-group"><div class="digest-group-head"><span class="news-tag">${escapeHtml(newsLabel(symbol))}</span><small>${items.length} titulares</small></div><ul>${items.map(item=>`<li><span>${escapeHtml(item.title)}</span><div class="digest-meta"><span class="digest-source">${escapeHtml(item.source||"Fuente")}</span>${date(item)?`<span class="digest-date">${escapeHtml(date(item))}</span>`:""}</div></li>`).join("")}</ul></section>`;
+  }).join("");
+}
+function formatDigestLine(text){
+  const match=text.match(/^(.*?)\s*\(?([^()]+?)\s*[·|–-]\s*(\d{1,2}(?:\/\d{1,2}(?:\/\d{2,4})?|\s+[A-Za-zÁÉÍÓÚÜÑ]{3,9}(?:\s+\d{4})?))\s*\)?\s*$/);
+  if(!match)return escapeHtml(text);
+  return `${escapeHtml(match[1].trim())}<span class="digest-inline-meta"><span class="digest-source">${escapeHtml(match[2].trim())}</span><span class="digest-date">${escapeHtml(match[3].trim())}</span></span>`;
+}
+function agentTextDigestHtml(text){
+  return text.split(/\n{2,}/).map(block=>{
+    const lines=block.split("\n").filter(Boolean);
+    if(lines.every(line=>/^[•\-*]\s/.test(line)))return `<ul>${lines.map(line=>`<li>${formatDigestLine(line.replace(/^[•\-*]\s/,""))}</li>`).join("")}</ul>`;
+    return `<p>${lines.map(formatDigestLine).join("<br>")}</p>`;
+  }).join("");
+}
+document.getElementById("summarizeNews").addEventListener("click",async()=>{
+  const digest=document.getElementById("newsDigest");
+  if(!digest)return;
+  if(!newsState.items.length){renderDigest("Sin titulares","<p>Carga primero las noticias para poder resumirlas.</p>");return;}
+  renderDigest("Preparando resumen…","");
+  const question="Resume en español las noticias más relevantes de los activos de mi cartera, agrupadas por activo, con fecha y fuente. No des recomendaciones de compra ni venta.";
+  try{
+    const response=await fetch("/api/agent",{
+      method:"POST",credentials:"same-origin",
+      headers:{"Content-Type":"application/json","X-CSRF-Token":csrfToken},
+      body:JSON.stringify({messages:[{role:"user",text:question}],summary:buildAgentFinancialSummary()})
+    });
+    const data=await readApiJson(response);
+    if(response.ok&&!data.fallback&&data.reply)renderDigest("Resumen con IA",agentTextDigestHtml(data.reply));
+    else renderDigest("Resumen de titulares",localNewsDigestHtml());
+  }catch{
+    renderDigest("Resumen de titulares",localNewsDigestHtml());
+  }
+});
+
 function escapeHtml(value){ const el=document.createElement("span");el.textContent=value;return el.innerHTML; }
-function render(){renderSummary();renderPositions();renderCashflow();renderAllocation();drawPortfolioAllocation();requestAnimationFrame(()=>{drawChart();drawPortfolioValueChart();drawReturnChart();});if(activeDetailPosition){updateAssetDetailMetrics(activeDetailPosition);if(document.getElementById("assetDetailDialog").open)drawDetailChart();}}
+function render(){renderSummary();renderPositions();renderCashflow();renderAllocation();drawPortfolioAllocation();requestAnimationFrame(()=>{drawChart();drawPortfolioValueChart();});if(activeDetailPosition){updateAssetDetailMetrics(activeDetailPosition);if(document.getElementById("assetDetailDialog").open)drawDetailChart();}}
 function switchView(view){
   document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
   document.getElementById(`${view}View`).classList.add("active");
   document.querySelectorAll(".nav").forEach(n=>n.classList.toggle("active",n.dataset.view===view));
-  document.getElementById("pageTitle").textContent={overview:`${greeting()}, ${currentUser?.name||"amigo"}`,portfolio:"Mi cartera",cashflow:"Flujos de dinero",agent:"Agente financiero"}[view];
-  if(view==="overview")requestAnimationFrame(()=>{drawChart();drawReturnChart();});
+  document.getElementById("pageTitle").textContent={overview:`${greeting()}, ${currentUser?.name||"amigo"}`,portfolio:"Mi cartera",cashflow:"Flujos de dinero",news:"Noticias",agent:"Agente financiero"}[view];
+  if(view==="overview")requestAnimationFrame(drawChart);
   if(view==="portfolio")requestAnimationFrame(()=>{drawPortfolioValueChart();drawPortfolioAllocation();});
+  if(view==="news")renderNewsView();
+  if(view==="portfolios")renderPortfoliosView();
 }
 
 document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
@@ -1048,8 +1542,14 @@ document.addEventListener("click",event=>{
   setRangeControls();
   if(group==="wealth")drawChart();
   if(group==="portfolio")drawPortfolioValueChart();
-  if(group==="return")drawReturnChart();
   if(group==="detail")drawDetailChart();
+});
+document.addEventListener("click",event=>{
+  const modeButton=event.target.closest("[data-chart-mode-toggle]");
+  if(!modeButton)return;
+  const scope=modeButton.dataset.chartModeToggle;
+  chartModes[scope]=chartModes[scope]==="return"?"total":"return";
+  drawScreenChart(scope);
 });
 document.addEventListener("click",event=>{
   const sortButton=event.target.closest("[data-sort-col]");
@@ -1095,7 +1595,7 @@ function toggleTheme(){
   localStorage.setItem("financeCopilotTheme",darkMode?"dark":"light");
   document.documentElement.dataset.theme=darkMode?"dark":"light";
   updateThemeButton();
-  requestAnimationFrame(()=>{drawChart();drawPortfolioValueChart();drawReturnChart();if(document.getElementById("assetDetailDialog").open)drawDetailChart();});
+  requestAnimationFrame(()=>{drawChart();drawPortfolioValueChart();if(document.getElementById("assetDetailDialog").open)drawDetailChart();});
 }
 function updatePrivacyButton(){
   const button=document.getElementById("privacyButton");
@@ -1181,7 +1681,18 @@ document.getElementById("positionForm").addEventListener("submit",async e=>{
   if(editingPositionIndex!==null){
     state.positions[editingPositionIndex]=position;
   }else{
-    state.positions.push(position);
+    const duplicate=state.positions.find(p=>String(p.symbol||"").toUpperCase()===String(position.symbol||"").toUpperCase());
+    if(duplicate){
+      const previousCost=Number(duplicate.quantity||0)*Number(duplicate.avgCost||0);
+      const addedCost=Number(position.quantity||0)*Number(position.avgCost||0);
+      duplicate.quantity=Number(duplicate.quantity||0)+Number(position.quantity||0);
+      duplicate.avgCost=duplicate.quantity?(previousCost+addedCost)/duplicate.quantity:0;
+      if(!duplicate.purchaseDate||String(position.purchaseDate||"")<String(duplicate.purchaseDate||""))duplicate.purchaseDate=position.purchaseDate;
+      if(position.price)duplicate.price=position.price;
+      brokers.forEach(broker=>mergePositionBroker(duplicate,broker));
+    }else{
+      state.positions.push(position);
+    }
   }
   await save();e.currentTarget.closest("dialog").close();e.currentTarget.reset();render();await refreshQuotes();
 });
@@ -1709,13 +2220,15 @@ function normalizeBankAccountIdentifier(value){
   let identifier=String(value||"").replace(/[^a-z0-9]/gi,"").toUpperCase();
   if(/^ES\d{22}$/.test(identifier))identifier=identifier.slice(4);
   if(/^\d{20}$/.test(identifier))identifier=`${identifier.slice(0,4)}-${identifier.slice(-10)}`;
-  else identifier=identifier.slice(-10);
-  return identifier?`bank-${identifier}`:"";
+  else if(/^\d{10,24}$/.test(identifier))identifier=identifier.slice(-10);
+  else if(/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(identifier))identifier=identifier.slice(-10);
+  else return "";
+  return `bank-${identifier}`;
 }
 
 function findBankAccountIdentifier(rows,headerRowIndex,headers,firstDataRow){
   const preamble=rows.slice(0,headerRowIndex).flat().join(" ");
-  const iban=preamble.match(/\b[A-Z]{2}\s*\d{2}(?:[\s-]*\d){18,}\b/i);
+  const iban=preamble.match(/\b[A-Z]{2}\s*\d{2}(?:[\s-]*[A-Z0-9]){11,30}\b/i);
   const accountNumber=normalizeHeader(preamble).match(/(?:numerodecuenta|accountnumber)(\d{12,24})/);
   const accountIndex=findColumn(headers,["iban","numero de cuenta","numero cuenta","account number","cuenta"]);
   const fromColumn=accountIndex>=0?firstDataRow[accountIndex]:"";
@@ -1874,7 +2387,7 @@ async function importBankCsvFile(file){
     }
     await applyBankImportItems(items,latestBalances,{
       hasBalanceColumn:balanceIndex>=0,
-      hasAccountId:Boolean(fileAccountId||rowAccountColumn>=0),
+      hasAccountId:Boolean(fileAccountId||items.some(item=>item.accountId)),
       sourceLabel:"Extracto CSV"
     });
   }catch(error){
@@ -1991,7 +2504,8 @@ function buildAgentFinancialSummary(){
     cashflowAllTime:{incomeEur:Number(allTotals.income.toFixed(2)),expenseEur:Number(allTotals.expense.toFixed(2)),netEur:Number(allTotals.net.toFixed(2))},
     cashflowCurrentMonth:{month:monthKey,incomeEur:Number(monthTotals.income.toFixed(2)),expenseEur:Number(monthTotals.expense.toFixed(2)),netEur:Number(monthTotals.net.toFixed(2)),expensesByCategory:monthExpensesByCategory},
     budgets,
-    recentPersonalMovements:state.transactions.filter(isPersonalCashflowMovement).slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,25).map(t=>({date:t.date,category:t.category,type:t.type,amountEur:t.amount,description:t.description}))
+    recentPersonalMovements:state.transactions.filter(isPersonalCashflowMovement).slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,25).map(t=>({date:t.date,category:t.category,type:t.type,amountEur:t.amount,description:t.description})),
+    recentNews:newsState.items.slice(0,20).map(item=>({symbol:item.symbol,title:item.title,source:item.source,published:item.published}))
   };
 }
 
@@ -2026,7 +2540,21 @@ function answerAgentLocal(question){
   });
   let answer;
 
-  if(matchingPosition){
+  if(/noticia|actualidad|titular|ha pasado|novedad/.test(query)){
+    if(!newsState.items.length)answer="Todavía no hay noticias cargadas. Abre la vista «Noticias» o pulsa «Actualizar» para traer los últimos titulares de tus activos.";
+    else{
+      const bySymbol=new Map();
+      newsState.items.slice(0,12).forEach(item=>{
+        const key=item.symbol||"Mercados";
+        if(!bySymbol.has(key))bySymbol.set(key,[]);
+        bySymbol.get(key).push(item);
+      });
+      answer=[...bySymbol.entries()].map(([symbol,items])=>{
+        const title=newsLabel(symbol);
+        return `${title}:\n${items.slice(0,4).map(item=>`• ${item.title} (${item.source||"Fuente"})`).join("\n")}`;
+      }).join("\n\n")+"\n\nResumen automático de titulares públicos; no es asesoramiento financiero.";
+    }
+  }else if(matchingPosition){
     const positionValue=value(matchingPosition);
     const positionCost=cost(matchingPosition);
     const dailyChange=matchingPosition.quoteStatus==="live"&&Number.isFinite(Number(matchingPosition.change))
@@ -2304,6 +2832,7 @@ function lockApplication(message=""){
   currentUser=null;
   csrfToken="";
   historicalCache={};
+  newsState.watchlist=[];newsState.items=[];newsState.loaded=false;
   activeDetailPosition=null;
   document.querySelectorAll("dialog").forEach(dialog=>dialog.close());
   document.querySelectorAll("dialog form").forEach(form=>form.reset());
@@ -2409,12 +2938,29 @@ async function performLogout(){
   }
 }
 document.getElementById("logoutButton").addEventListener("click",performLogout);
+document.getElementById("tradePopover").addEventListener("click",event=>{
+  if(event.target.closest(".trade-popover-close"))hideTradePopover();
+});
 
 document.getElementById("dateLabel").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"2-digit",month:"long"}).toUpperCase();
-window.addEventListener("resize",()=>requestAnimationFrame(()=>{drawChart();drawPortfolioValueChart();drawReturnChart();if(document.getElementById("assetDetailDialog").open)drawDetailChart();}));
+window.addEventListener("resize",()=>requestAnimationFrame(()=>{drawChart();drawPortfolioValueChart();if(document.getElementById("assetDetailDialog").open)drawDetailChart();}));
 document.body.classList.toggle("privacy-mode",privacyMode);
 updatePrivacyButton();
 setRangeControls();
 setAuthMode("login");
 bootstrapAuth();
-setInterval(refreshQuotes,5*60*1000);
+function scheduleQuoteRefresh(){
+  const delay=isMarketClosedNow()?30*60*1000:5*60*1000;
+  setTimeout(async()=>{
+    if(document.visibilityState==="visible")await refreshQuotes();
+scheduleQuoteRefresh();
+if("serviceWorker" in navigator&&location.protocol!=="file:"){
+  window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
+}
+  },delay);
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible"&&!isMarketClosedNow())refreshQuotes();
+});
+scheduleQuoteRefresh();
+

@@ -368,6 +368,12 @@ class BankStatementTextParsingTests(unittest.TestCase):
         result = server.parse_bank_statement_text(text)
         self.assertTrue(any("revisa el extracto original" in warning for warning in result["warnings"]))
 
+    def test_invalid_account_identifiers_are_rejected(self):
+        self.assertEqual(server._normalize_iban_account_id("40 SALDO FINAL"), "")
+        self.assertEqual(server._normalize_iban_account_id("78 SALDO FINAL"), "")
+        self.assertEqual(server._normalize_iban_account_id("SALDO FINAL"), "")
+        self.assertEqual(server._normalize_iban_account_id("ES91 2100 0418 4502 0005 1332"), "bank-2100-0200051332")
+
     def test_no_reconciliation_warning_when_balances_match(self):
         text = (
             "IBAN : ES91 2100 0418 4502 0005 1332\n"

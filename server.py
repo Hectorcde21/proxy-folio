@@ -1,4 +1,5 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import hmac
 import io
@@ -14,7 +15,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from html import unescape
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -60,7 +64,7 @@ _symbol_cache = {}
 _PREFERRED_EU_SUFFIXES = (".F", ".DE", ".MC", ".AS", ".PA", ".LU", ".MI")
 
 
-def http_json(url):
+def http_json(url, timeout=12):
     request = urllib.request.Request(
         url,
         headers={
@@ -68,7 +72,7 @@ def http_json(url):
             "Accept": "application/json",
         },
     )
-    with urllib.request.urlopen(request, timeout=12) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -130,7 +134,8 @@ def fx_series_to_eur(source_currency, start, end, interval):
     data = http_json(
         "https://query1.finance.yahoo.com/v8/finance/chart/"
         + urllib.parse.quote(symbol)
-        + f"?period1={int(start - 3 * 86400)}&period2={int(end)}&interval={interval}"
+        + f"?period1={int(start - 3 * 86400)}&period2={int(end)}&interval={interval}",
+        timeout=6 if interval != "1d" else 12,
     )
     result = (data.get("chart", {}).get("result") or [None])[0]
     if not result:
@@ -352,7 +357,8 @@ def quote_series(symbol, kind, range_key):
     data = http_json(
         "https://query1.finance.yahoo.com/v8/finance/chart/"
         + urllib.parse.quote(resolved)
-        + f"?period1={int(start)}&period2={int(end.timestamp())}&interval={interval}"
+        + f"?period1={int(start)}&period2={int(end.timestamp())}&interval={interval}",
+        timeout=6 if interval != "1d" else 12,
     )
     result = (data.get("chart", {}).get("result") or [None])[0]
     if not result:
@@ -569,7 +575,19 @@ def agent_rate_limited(user_id):
         return len(recent) <= AGENT_CALL_LIMIT
 
 
-def portfolio_id_for_user(connection, user_id):
+def portfolio_id_for_user(connection, user_id, requested_id=None):
+    if requested_id is not None:
+        try:
+            requested_id = int(requested_id)
+        except (TypeError, ValueError):
+            raise ValueError("Cartera no encontrada.")
+        row = connection.execute(
+            "SELECT id FROM portfolios WHERE id = ? AND user_id = ?",
+            (requested_id, user_id),
+        ).fetchone()
+        if not row:
+            raise ValueError("Cartera no encontrada.")
+        return row["id"]
     row = connection.execute(
         "SELECT id FROM portfolios WHERE user_id = ? ORDER BY id LIMIT 1",
         (user_id,),
@@ -577,6 +595,71 @@ def portfolio_id_for_user(connection, user_id):
     if not row:
         raise ValueError("No se encontró la cartera del usuario.")
     return row["id"]
+
+
+def list_user_portfolios(user_id):
+    connection = connect_database()
+    try:
+        rows = connection.execute(
+            "SELECT id, name, updated_at FROM portfolios WHERE user_id = ? ORDER BY id",
+            (user_id,),
+        ).fetchall()
+        return [{"id": row["id"], "name": row["name"], "updatedAt": row["updated_at"]} for row in rows]
+    finally:
+        connection.close()
+
+
+def create_user_portfolio(user_id, name):
+    clean = str(name or "").strip()[:80]
+    if not clean:
+        raise ValueError("Indica un nombre para la cartera.")
+    now = datetime.now(timezone.utc).isoformat()
+    connection = connect_database()
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        cursor = connection.execute(
+            "INSERT INTO portfolios(user_id, name, base_currency, created_at, updated_at) VALUES(?, ?, 'EUR', ?, ?)",
+            (user_id, clean, now, now),
+        )
+        portfolio_id = cursor.lastrowid
+        connection.execute("INSERT INTO portfolio_cash(portfolio_id, amount) VALUES(?, 0)", (portfolio_id,))
+        connection.execute(
+            "INSERT INTO portfolio_metadata(portfolio_id, updated_at, bank_balances_json, budgets_json) VALUES(?, ?, '{}', '{}')",
+            (portfolio_id, now),
+        )
+        connection.commit()
+        return portfolio_id
+    except sqlite3.IntegrityError:
+        connection.rollback()
+        raise ValueError("Ya existe una cartera con ese nombre.")
+    finally:
+        connection.close()
+
+
+def update_user_portfolio(user_id, portfolio_id, name=None, delete=False):
+    connection = connect_database()
+    try:
+        owned_id = portfolio_id_for_user(connection, user_id, portfolio_id)
+        count = connection.execute("SELECT COUNT(*) FROM portfolios WHERE user_id = ?", (user_id,)).fetchone()[0]
+        connection.execute("BEGIN IMMEDIATE")
+        if delete:
+            if count <= 1:
+                raise ValueError("No puedes eliminar tu única cartera.")
+            connection.execute("DELETE FROM portfolios WHERE id = ?", (owned_id,))
+        else:
+            clean = str(name or "").strip()[:80]
+            if not clean:
+                raise ValueError("Indica un nombre para la cartera.")
+            connection.execute(
+                "UPDATE portfolios SET name = ?, updated_at = ? WHERE id = ?",
+                (clean, datetime.now(timezone.utc).isoformat(), owned_id),
+            )
+        connection.commit()
+    except sqlite3.IntegrityError:
+        connection.rollback()
+        raise ValueError("Ya existe una cartera con ese nombre.")
+    finally:
+        connection.close()
 
 
 def write_portfolio_data(connection, portfolio_id, payload):
@@ -749,14 +832,14 @@ def read_portfolio_data(connection, portfolio_id):
     }, updated["updated_at"] if updated else None
 
 
-def read_portfolio_state(user_id):
+def read_portfolio_state(user_id, portfolio_id=None):
     connection = connect_database()
     try:
-        portfolio_id = portfolio_id_for_user(connection, user_id)
-        state, updated_at = read_portfolio_data(connection, portfolio_id)
+        resolved_id = portfolio_id_for_user(connection, user_id, portfolio_id)
+        state, updated_at = read_portfolio_data(connection, resolved_id)
     finally:
         connection.close()
-    return {"state": state, "updatedAt": updated_at}
+    return {"state": state, "updatedAt": updated_at, "portfolioId": resolved_id}
 
 
 def require_finite_non_negative(value, message):
@@ -837,15 +920,16 @@ def validate_portfolio_state(payload):
 
 def write_portfolio_state(user_id, payload):
     state = validate_portfolio_state(payload)
+    requested_id = payload.get("portfolioId")
     connection = connect_database()
     try:
-        portfolio_id = portfolio_id_for_user(connection, user_id)
+        portfolio_id = portfolio_id_for_user(connection, user_id, requested_id)
         connection.execute("BEGIN IMMEDIATE")
         result = write_portfolio_data(connection, portfolio_id, state)
         connection.commit()
     finally:
         connection.close()
-    return {"saved": True, "updatedAt": result["updatedAt"]}
+    return {"saved": True, "updatedAt": result["updatedAt"], "portfolioId": portfolio_id}
 
 
 def create_account(payload):
@@ -1191,11 +1275,12 @@ def resolve_agent_provider(saved):
 def build_agent_system_prompt(summary):
     summary_text = json.dumps(summary, ensure_ascii=False)
     return (
-        "Eres el asistente financiero personal integrado en Finance Copilot. "
+        "Eres el asistente financiero personal integrado en Folio. "
         "Responde siempre en español de forma clara, directa y accionable usando exclusivamente "
         "los datos reales del usuario incluidos abajo. No inventes cifras ni des asesoramiento financiero "
         "regulado de compra/venta; ofrece análisis objetivo de gastos, presupuestos, diversificación, "
-        "liquidez y riesgos.\n\nResumen financiero actual del usuario (JSON):\n"
+        "liquidez, riesgos y, si hay titulares disponibles, un resumen de las noticias recientes de sus activos "
+        "indicando fuente y fecha sin inventar hechos.\n\nResumen financiero actual del usuario (JSON):\n"
         + summary_text
     )
 
@@ -1328,9 +1413,11 @@ def _normalize_iban_account_id(raw_iban):
         ident = ident[4:]
     if re.fullmatch(r"\d{20}", ident):
         ident = f"{ident[:4]}-{ident[-10:]}"
-    else:
+    elif re.fullmatch(r"\d{10,24}", ident) or re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", ident):
         ident = ident[-10:]
-    return f"bank-{ident}" if ident else ""
+    else:
+        return ""
+    return f"bank-{ident}"
 
 
 def _format_eur(value):
@@ -1482,6 +1569,121 @@ def parse_bank_statement_pdf(pdf_bytes):
     return parse_bank_statement_text(full_text)
 
 
+_NEWS_CACHE = {}
+_NEWS_CACHE_TTL = 30 * 60
+_NEWS_ALIASES = {
+    "ES0126962069": "Nextil", "NXT": "Nextil", "NXT.MC": "Nextil",
+    "ES0109260531": "Amper", "AMP": "Amper", "AMP.MC": "Amper",
+    "IE00B4L5Y983": "iShares Core MSCI World", "EUNL": "iShares Core MSCI World",
+    "IE00B4ND3602": "iShares Physical Gold", "PPFB": "iShares Physical Gold",
+    "KYG017191142": "Alibaba", "9988": "Alibaba",
+    "US4581401001": "Intel", "INTC": "Intel",
+    "IE00BYX5NK04": "Fidelity MSCI World", "BTC": "Bitcoin",
+}
+
+
+def _fetch_rss_news(query, timeout=6):
+    url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({
+        "q": query, "hl": "es", "gl": "ES", "ceid": "ES:es"
+    })
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        root = ET.fromstring(response.read())
+    items = []
+    for node in root.findall("./channel/item")[:12]:
+        title = unescape((node.findtext("title") or "").strip())
+        link = (node.findtext("link") or "").strip()
+        source = unescape((node.findtext("source") or "").strip())
+        published_raw = (node.findtext("pubDate") or "").strip()
+        if not title or not link:
+            continue
+        if re.match(r"^(Precio de las acciones|Stock Price|Noticias sobre|Latest news for)\b", title, re.IGNORECASE):
+            continue
+        if source and title.endswith(f" - {source}"):
+            title = title[:-(len(source) + 3)].strip()
+        try:
+            published = parsedate_to_datetime(published_raw).astimezone(timezone.utc).isoformat()
+        except (TypeError, ValueError, OverflowError):
+            published = ""
+        items.append({"title": title, "link": link, "source": source, "published": published})
+    return items
+
+
+def fetch_market_news(symbols=None, names=None, refresh=False):
+    symbols = [str(s).strip().upper() for s in (symbols or []) if str(s).strip()][:6]
+    names = [str(n).strip() for n in (names or [])][:len(symbols)]
+    key = tuple(zip(symbols, names)) or ("__mercados__",)
+    cached = _NEWS_CACHE.get(key)
+    now = time.monotonic()
+    if not refresh and cached and now - cached["saved_at"] < _NEWS_CACHE_TTL:
+        return cached["payload"]
+    queries = []
+    for index, symbol in enumerate(symbols):
+        name = names[index] if index < len(names) else ""
+        resolved = YAHOO_SYMBOLS.get(symbol, symbol)
+        ticker = resolved.split(".")[0]
+        brand = _NEWS_ALIASES.get(symbol) or _NEWS_ALIASES.get(resolved) or _NEWS_ALIASES.get(ticker) or name or symbol
+        base = f'"{brand}"' if len(brand) >= 4 else f'"{brand} {symbol}"'
+        queries.append((symbol, f"{base} when:30d", f"{name} {brand}", ticker))
+        queries.append((symbol, f"{base} contratos OR resultados OR compra when:30d", f"{name} {brand}", ticker))
+    if not queries:
+        queries.append(("", "bolsa mercados inversiones España when:7d", "", ""))
+    items = []
+    seen = set()
+    warnings = []
+
+    def load_query(entry):
+        symbol, query, name, ticker = entry
+        keywords = [token.lower() for token in re.findall(r"[A-Za-zÁÉÍÓÚÜÑ0-9]{3,}", f"{name} {ticker} {symbol}") if token.lower() not in {"inc", "corp", "ltd", "group", "the", "index"}]
+        try:
+            relevant = []
+            try:
+                rss_items = _fetch_rss_news(query)
+            except urllib.error.HTTPError as error:
+                if error.code != 429:
+                    raise
+                time.sleep(1.5)
+                rss_items = _fetch_rss_news(query)
+            for item in rss_items:
+                title_lower = item["title"].lower()
+                if symbol and keywords and not any(
+                    (re.search(r"\b" + re.escape(keyword) + r"\b", title_lower) if len(keyword) <= 5 else keyword in title_lower)
+                    for keyword in keywords
+                ):
+                    continue
+                relevant.append({**item, "symbol": symbol})
+            return relevant, None
+        except Exception as error:
+            return [], f"No se pudieron cargar noticias de {name or symbol or 'mercados'}: {type(error).__name__}"
+
+    with ThreadPoolExecutor(max_workers=min(len(queries), 3)) as pool:
+        for relevant, warning in pool.map(load_query, queries):
+            if warning:
+                warnings.append(warning)
+            for item in relevant:
+                if item["link"] in seen:
+                    continue
+                seen.add(item["link"])
+                items.append(item)
+    items.sort(key=lambda item: item["published"], reverse=True)
+    per_symbol = {}
+    balanced = []
+    for item in items:
+        key = item["symbol"] or ""
+        if per_symbol.get(key, 0) >= 8:
+            continue
+        per_symbol[key] = per_symbol.get(key, 0) + 1
+        balanced.append(item)
+    payload = {
+        "items": balanced[:40],
+        "symbols": symbols,
+        "updatedAt": datetime.now(timezone.utc).isoformat(),
+        "warnings": warnings,
+    }
+    _NEWS_CACHE[key] = {"payload": payload, "saved_at": now}
+    return payload
+
+
 def create_database_backup():
     if not DATABASE_PATH.exists():
         return None
@@ -1548,7 +1750,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path not in {"/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/change-password", "/api/agent", "/api/bank/parse-pdf"}:
+        if parsed.path not in {"/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/change-password", "/api/agent", "/api/bank/parse-pdf", "/api/portfolios"}:
             self.send_error(404)
             return
         if not same_origin_request(self):
@@ -1570,6 +1772,23 @@ class Handler(BaseHTTPRequestHandler):
                 pdf_bytes = base64.b64decode(data_b64, validate=True)
                 self.send_json(200, parse_bank_statement_pdf(pdf_bytes))
             except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+                self.send_json(400, {"error": str(error)})
+            except Exception as error:
+                self.send_json(500, {"error": str(error)})
+            return
+        if parsed.path == "/api/portfolios":
+            session = request_session(self)
+            if not session:
+                self.send_json(401, {"error": "La sesión ha caducado. Inicia sesión de nuevo."})
+                return
+            if not csrf_valid(self, session):
+                self.send_json(403, {"error": "Token de seguridad no válido."})
+                return
+            try:
+                payload = self.read_json_body(max_size=100_000)
+                portfolio_id = create_user_portfolio(session["user"]["id"], payload.get("name") if isinstance(payload, dict) else "")
+                self.send_json(200, {"portfolioId": portfolio_id, "portfolios": list_user_portfolios(session["user"]["id"])})
+            except ValueError as error:
                 self.send_json(400, {"error": str(error)})
             except Exception as error:
                 self.send_json(500, {"error": str(error)})
@@ -1690,9 +1909,39 @@ class Handler(BaseHTTPRequestHandler):
                 if not session:
                     self.send_json(401, {"error": "Inicia sesión para continuar."})
                     return
-                self.send_json(200, read_portfolio_state(session["user"]["id"]))
+                params = urllib.parse.parse_qs(parsed.query)
+                self.send_json(200, read_portfolio_state(session["user"]["id"], params.get("portfolioId", [None])[0]))
+            except ValueError as error:
+                self.send_json(400, {"error": str(error)})
             except Exception as error:
                 self.send_json(500, {"error": str(error)})
+            return
+        if parsed.path == "/api/portfolios":
+            session = request_session(self)
+            if not session:
+                self.send_json(401, {"error": "Inicia sesión para continuar."})
+                return
+            self.send_json(200, {"portfolios": list_user_portfolios(session["user"]["id"])})
+            return
+        if parsed.path == "/api/news":
+            session = request_session(self)
+            if not session:
+                self.send_json(401, {"error": "Inicia sesión para continuar."})
+                return
+            params = urllib.parse.parse_qs(parsed.query)
+            raw_symbols = params.get("symbols", [""])[0]
+            symbols = [s.strip().upper() for s in raw_symbols.split(",") if s.strip()][:12]
+            names = []
+            try:
+                parsed_names = json.loads(params.get("names", ["[]"])[0])
+                if isinstance(parsed_names, list):
+                    names = [str(n).strip() for n in parsed_names][:len(symbols)]
+            except (ValueError, TypeError):
+                names = []
+            try:
+                self.send_json(200, fetch_market_news(symbols, names, refresh=params.get("refresh", ["0"])[0] == "1"))
+            except Exception as error:
+                self.send_json(502, {"error": str(error)})
             return
         if parsed.path == "/api/agent/config":
             try:
@@ -1755,6 +2004,7 @@ class Handler(BaseHTTPRequestHandler):
             file_path = ROOT / parsed.path.lstrip("/")
         allowed_static_suffixes = {
             ".html", ".css", ".js", ".ico", ".png", ".svg", ".jpg", ".jpeg", ".webp", ".woff", ".woff2",
+            ".webmanifest",
         }
         if (
             not file_path.resolve().is_relative_to(ROOT.resolve())
@@ -1767,6 +2017,8 @@ class Handler(BaseHTTPRequestHandler):
             ".html": "text/html; charset=utf-8",
             ".css": "text/css; charset=utf-8",
             ".js": "text/javascript; charset=utf-8",
+            ".webmanifest": "application/manifest+json",
+            ".svg": "image/svg+xml",
         }
         body = file_path.read_bytes()
         self.send_response(200)
@@ -1782,7 +2034,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path not in {"/api/state", "/api/agent/config"}:
+        if parsed.path not in {"/api/state", "/api/agent/config", "/api/portfolios"}:
             self.send_error(404)
             return
         if not same_origin_request(self):

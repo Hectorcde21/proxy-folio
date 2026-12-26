@@ -1,10 +1,12 @@
-# Finance Copilot
+# Folio · Tu cartera en claro
 
 ## Ejecutar en local
 
 1. Instala Python 3.9 o posterior.
 2. Desde esta carpeta, ejecuta `python server.py` (no uses la extensión Live Server: sirve la web, pero no la API de cuentas).
 3. Abre `http://127.0.0.1:4173` y crea una cuenta.
+
+Puedes instalar Folio como PWA desde el navegador (`manifest.webmanifest` + `sw.js`): navegación inferior, tablas adaptadas a tarjetas y acceso rápido desde la pantalla de inicio. La vista «Noticias» muestra titulares públicos (RSS) de los activos que sigues, con caché de 30 minutos en el servidor; el uso comercial de fuentes de noticias y cotizaciones requiere contratar proveedores con licencia.
 
 La base de datos se guarda en `%LOCALAPPDATA%\FinanceCopilot\finance_copilot.sqlite3` en Windows. Las cuentas tienen una cartera principal privada. La primera cuenta recibe los datos existentes de la base local; si la base no contiene una cartera, también puede importar los datos antiguos guardados en ese navegador. Las cuentas posteriores empiezan con una cartera vacía.
 
