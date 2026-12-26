@@ -306,3 +306,94 @@ header{flex-wrap:wrap;gap:8px}h1{font-size:20px}.actions{margin-left:auto;gap:6p
 .table-wrap td:last-child{justify-content:flex-end}.row-actions button{min-height:32px;min-width:32px}
 .panel-actions{flex-wrap:wrap}.search-input{width:100%}}
 @media(min-width:721px){.mobile-nav{display:none}}
+
+/* ============================================================
+   Interacción general: feedback visual en elementos clicables
+   ============================================================ */
+
+/* Botones base */
+.icon-button:hover { background:#f3f6f4; color:var(--ink); border-color:#d7e0db; }
+.icon-button:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+.dark:hover { filter:brightness(1.08); }
+.dark:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+.soft:hover { background:#dcefe2; }
+.soft:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Botones de acción en filas */
+.edit-button:hover { color:var(--green-dark); text-decoration:underline; text-underline-offset:2px; }
+.edit-button:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+.delete-button:hover { color:var(--red); text-decoration:underline; text-underline-offset:2px; }
+.delete-button:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Enlaces tipo botón */
+.link:hover { color:var(--green-dark); text-decoration:underline; text-underline-offset:2px; }
+.link:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Cerrar diálogos */
+.dialog-close:hover { background:#e4e9e7; color:var(--ink); }
+.dialog-close:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Toggle de modo gráfico */
+.chart-mode-toggle:hover { background:#dcefe2; color:var(--green-dark); }
+.chart-mode-toggle:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Importar */
+#openImportDialog:hover { background:#f3f6f4; color:var(--green-dark); }
+#openImportDialog:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Prompts del agente */
+.prompts button:hover { background:#f3f6f4; border-color:#d7e0db; color:var(--ink); }
+.prompts button:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Cabeceras ordenables */
+.sort-header:hover { color:var(--green-dark); }
+
+/* Filtro de categorías */
+.category-filter summary:hover { background:#f3f6f4; border-color:#d7e0db; }
+.category-filter summary:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Selector de periodo */
+.period-select:hover { border-color:#b9c6bf; }
+.period-select:focus { outline:2px solid #9bcbb4; outline-offset:1px; }
+
+/* Ítems de liquidez (clicables) */
+.liquidity-item:hover { background:#f3f6f4; border-color:#d7e0db; }
+.liquidity-item:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Filas de presupuesto interactivas */
+.budget-row:hover { background:#f3f6f4; border-radius:6px; padding-left:6px; padding-right:6px; margin-left:-6px; margin-right:-6px; }
+
+/* Botones de menú de perfil */
+.profile-menu-item:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Botones del navbar lateral y móvil */
+.nav:hover:not(.active) { background:#f3f6f4; color:var(--ink); }
+
+/* Botones del chat */
+.chat-form button:hover { filter:brightness(1.1); }
+.chat-form button:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Botones de rango */
+.range-button:hover { background:#e4e9e7; color:var(--ink); }
+.range-button:focus-visible { outline:2px solid #9bcbb4; outline-offset:2px; }
+
+/* Cursor explícito en todo lo clicable */
+[data-open-asset],
+[data-edit-position],
+[data-delete-position],
+[data-edit-transaction],
+[data-delete-transaction],
+[data-quick-category],
+[data-chart-mode-toggle],
+[data-sort-col],
+[role="button"],
+.tabindex,
+.cash-card-clickable,
+.asset-row,
+.news-chip,
+.legend-row-clickable {
+  cursor:pointer;
+}
