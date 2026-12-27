@@ -170,6 +170,11 @@
         <div id="importStatus" class="import-status" hidden></div>
         <div class="table-wrap full-table"><table><thead><tr><th><button type="button" class="sort-header" data-sort-col="name">Activo</button></th><th><button type="button" class="sort-header" data-sort-col="broker">Bróker</button></th><th><button type="button" class="sort-header" data-sort-col="quantity">Cantidad</button></th><th><button type="button" class="sort-header" data-sort-col="purchaseDate">Fecha compra</button></th><th><button type="button" class="sort-header" data-sort-col="avgCost">Precio medio</button></th><th><button type="button" class="sort-header" data-sort-col="price">Cotización</button></th><th><button type="button" class="sort-header" data-sort-col="value">Valor</button></th><th><span class="th-result-wrap"><button id="resultModeToggle" class="result-mode-toggle" type="button" data-toggle-result-mode aria-pressed="false" title="Mostrar rendimiento diario">Resultado · total (€)</button><button type="button" class="sort-header sort-icon-only" data-sort-col="result" title="Ordenar por resultado" aria-label="Ordenar por resultado">↕</button></span></th><th></th></tr></thead><tbody id="portfolioTable"></tbody></table></div>
       </article>
+      <article class="panel">
+        <div class="panel-head"><div><h3>Cuentas bancarias vinculadas</h3><p>Sincronización directa de cuentas vía open banking (próximamente).</p></div><div class="panel-actions"><button type="button" class="soft" id="connectBankButton">Conectar banco</button><button type="button" class="soft" id="syncBankButton">Sincronizar cuentas</button><button type="button" class="soft" id="openBankSettingsButton">⚙ Proveedor</button></div></div>
+        <div id="bankConnectionsStatus" class="import-status" hidden></div>
+        <div id="bankConnectionsList"></div>
+      </article>
     </section>
 
     <section id="cashflowView" class="view">
@@ -231,11 +236,6 @@
         <div class="panel-actions"><button type="button" class="soft" id="newPortfolioButton">＋ Nueva cartera</button></div>
       </div>
       <div id="portfoliosList" class="portfolios-list"></div>
-      <article class="panel">
-        <div class="panel-head"><div><h3>Cuentas bancarias vinculadas</h3><p>Sincronización directa de cuentas vía open banking (próximamente).</p></div><div class="panel-actions"><button type="button" class="soft" id="connectBankButton">Conectar banco</button><button type="button" class="soft" id="syncBankButton">Sincronizar cuentas</button><button type="button" class="soft" id="openBankSettingsButton">⚙ Proveedor</button></div></div>
-        <div id="bankConnectionsStatus" class="import-status" hidden></div>
-        <div id="bankConnectionsList"></div>
-      </article>
     </section>
 
     <section id="newsView" class="view">
