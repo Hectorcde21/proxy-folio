@@ -482,6 +482,14 @@ def connect_database():
             base_url TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS bank_settings (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            provider TEXT NOT NULL DEFAULT '',
+            api_key TEXT NOT NULL DEFAULT '',
+            api_secret TEXT NOT NULL DEFAULT '',
+            base_url TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1274,6 +1282,75 @@ def write_agent_settings(user_id, payload):
     return public_config
 
 
+_ALLOWED_BANK_PROVIDERS = {"enablebanking", "saltedge", "gocardless", "other"}
+
+
+def read_bank_settings(user_id):
+    connection = connect_database()
+    try:
+        row = connection.execute(
+            "SELECT provider, api_key, api_secret, base_url FROM bank_settings WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+    saved = dict(row) if row else {"provider": "", "api_key": "", "api_secret": "", "base_url": ""}
+    saved["api_key"] = unprotect_secret(saved["api_key"])
+    saved["api_secret"] = unprotect_secret(saved["api_secret"])
+    return {
+        "provider": saved["provider"],
+        "baseUrl": saved["base_url"],
+        "hasApiKey": bool(saved["api_key"]),
+        "hasApiSecret": bool(saved["api_secret"]),
+    }, saved
+
+
+def write_bank_settings(user_id, payload):
+    if not isinstance(payload, dict):
+        raise ValueError("La configuración debe ser un objeto JSON.")
+    provider = str(payload.get("provider", "")).strip().lower()
+    if provider and provider not in _ALLOWED_BANK_PROVIDERS:
+        raise ValueError("Proveedor de open banking no válido.")
+    api_key = str(payload.get("apiKey", "")).strip()[:200]
+    api_secret = str(payload.get("apiSecret", "")).strip()[:200]
+    base_url = str(payload.get("baseUrl", "")).strip()[:300]
+    if base_url and not base_url.startswith(("http://", "https://")):
+        raise ValueError("La URL base debe empezar por http:// o https://.")
+    clear_key = bool(payload.get("clearApiKey"))
+    connection = connect_database()
+    try:
+        existing = connection.execute(
+            "SELECT api_key, api_secret FROM bank_settings WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        if clear_key:
+            stored_api_key = ""
+            stored_api_secret = ""
+        elif api_key or api_secret:
+            stored_api_key = protect_secret(api_key) if api_key else (existing["api_key"] if existing else "")
+            stored_api_secret = protect_secret(api_secret) if api_secret else (existing["api_secret"] if existing else "")
+        else:
+            stored_api_key = existing["api_key"] if existing else ""
+            stored_api_secret = existing["api_secret"] if existing else ""
+        connection.execute(
+            """
+            INSERT INTO bank_settings(user_id, provider, api_key, api_secret, base_url, updated_at)
+            VALUES(?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                provider = excluded.provider,
+                api_key = excluded.api_key,
+                api_secret = excluded.api_secret,
+                base_url = excluded.base_url,
+                updated_at = excluded.updated_at
+            """,
+            (user_id, provider, stored_api_key, stored_api_secret, base_url, now_utc()),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    public_config, _ = read_bank_settings(user_id)
+    return public_config
+
+
 def resolve_agent_provider(saved):
     provider = (saved.get("provider") or "auto").lower()
     if provider == "local":
@@ -1788,7 +1865,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path not in {"/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/change-password", "/api/agent", "/api/bank/parse-pdf", "/api/portfolios", "/api/bank/connect", "/api/bank/sync"}:
+        if parsed.path not in {"/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/change-password", "/api/agent", "/api/bank/parse-pdf", "/api/portfolios", "/api/bank/connect", "/api/bank/sync", "/api/bank/config"}:
             self.send_error(404)
             return
         if not same_origin_request(self):
@@ -1839,11 +1916,25 @@ class Handler(BaseHTTPRequestHandler):
             if not csrf_valid(self, session):
                 self.send_json(403, {"error": "Token de seguridad no válido."})
                 return
+            _, saved = read_bank_settings(session["user"]["id"])
+            if not saved.get("provider"):
+                self.send_json(
+                    409,
+                    {
+                        "connected": False,
+                        "message": "Open banking no está configurado aún. Configura EnableBanking, Salt Edge o GoCardless en Ajustes de Open Banking y vuelve a intentar la conexión.",
+                    },
+                )
+                return
+            redirect_uri = f"{self.server.server_address[0]}:{self.server.server_address[1]}/api/bank/callback"
             self.send_json(
-                409,
+                200,
                 {
                     "connected": False,
-                    "message": "Open banking no está configurado aún. Conecta un proveedor (EnableBanking, Salt Edge…) y sus claves de API para activar la sincronización.",
+                    "provider": saved["provider"],
+                    "message": f"Proveedor {saved['provider']} configurado. Sigue el enlace para autorizar el acceso a tus cuentas bancarias.",
+                    "authorizeUrl": f"{saved.get('baseUrl','')}/oauth/authorize?provider={saved['provider']}&redirect_uri={urllib.parse.quote(redirect_uri)}",
+                    "note": "Este es el esqueleto de conexión. Cuando tengas claves reales de un proveedor de open banking, configúralas en Ajustes de Open Banking y el flujo de autorización quedará activo.",
                 },
             )
             return
@@ -1855,16 +1946,46 @@ class Handler(BaseHTTPRequestHandler):
             if not csrf_valid(self, session):
                 self.send_json(403, {"error": "Token de seguridad no válido."})
                 return
+            _, saved = read_bank_settings(session["user"]["id"])
             accounts = list_bank_connections(session["user"]["id"])
+            if not saved.get("provider"):
+                self.send_json(
+                    200,
+                    {
+                        "synced": False,
+                        "accounts": accounts,
+                        "movementsImported": 0,
+                        "message": "No hay proveedor de open banking configurado. Configura EnableBanking, Salt Edge o GoCardless en Ajustes de Open Banking y vuelve a sincronizar.",
+                    },
+                )
+                return
             self.send_json(
                 200,
                 {
                     "synced": False,
                     "accounts": accounts,
                     "movementsImported": 0,
-                    "message": "No hay cuentas bancarias vinculadas. Usa «Conectar banco» cuando haya un proveedor configurado.",
+                    "message": f"Proveedor {saved['provider']} configurado pero no hay cuentas vinculadas. Usa «Conectar banco» para vincular una cuenta.",
+                    "provider": saved["provider"],
                 },
             )
+            return
+        if parsed.path == "/api/bank/config":
+            try:
+                session = request_session(self)
+                if not session:
+                    self.send_json(401, {"error": "Inicia sesión para continuar."})
+                    return
+                if not csrf_valid(self, session):
+                    self.send_json(403, {"error": "Token de seguridad no válido."})
+                    return
+                payload = self.read_json_body()
+                public_config = write_bank_settings(session["user"]["id"], payload)
+                self.send_json(200, public_config)
+            except ValueError as error:
+                self.send_json(400, {"error": str(error)})
+            except Exception as error:
+                self.send_json(500, {"error": str(error)})
             return
         if parsed.path == "/api/agent":
             session = request_session(self)
@@ -2002,6 +2123,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(401, {"error": "Inicia sesión para continuar."})
                 return
             self.send_json(200, {"accounts": list_bank_connections(session["user"]["id"])})
+            return
+        if parsed.path == "/api/bank/config":
+            try:
+                session = request_session(self)
+                if not session:
+                    self.send_json(401, {"error": "Inicia sesión para continuar."})
+                    return
+                public_config, _ = read_bank_settings(session["user"]["id"])
+                self.send_json(200, public_config)
+            except Exception as error:
+                self.send_json(500, {"error": str(error)})
             return
         if parsed.path == "/api/news":
             session = request_session(self)

@@ -1640,6 +1640,34 @@ function renderBankConnections(accounts){
   }).join("");
 }
 
+let bankConfig={provider:"",baseUrl:"",hasApiKey:false,hasApiSecret:false};
+
+async function loadBankConfig(){
+  try{
+    const response=await fetch("/api/bank/config",{credentials:"same-origin",headers:{"X-CSRF-Token":csrfToken}});
+    if(!response.ok)return;
+    bankConfig=await response.json();
+  }catch{bankConfig={provider:"",baseUrl:"",hasApiKey:false,hasApiSecret:false};}
+}
+
+async function saveBankConfig(payload){
+  const response=await fetch("/api/bank/config",{
+    method:"PUT",credentials:"same-origin",
+    headers:{"Content-Type":"application/json","X-CSRF-Token":csrfToken},
+    body:JSON.stringify(payload)
+  });
+  const result=await readApiJson(response);
+  if(!response.ok){
+    document.getElementById("bankKeyHint").textContent=result.error||"No se pudieron guardar las credenciales.";
+    return false;
+  }
+  bankConfig=result;
+  document.getElementById("bankKeyHint").textContent=bankConfig.hasApiKey
+    ?"Credenciales guardadas en tu servidor local."
+    :"Credenciales eliminadas.";
+  return true;
+}
+
 document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.go)));
 document.addEventListener("click",event=>{
@@ -3132,6 +3160,46 @@ document.getElementById("syncBankButton")?.addEventListener("click",async()=>{
   }
 });
 
+document.getElementById("openBankSettingsButton")?.addEventListener("click",async()=>{
+  await loadBankConfig();
+  const form=document.getElementById("bankSettingsForm");
+  form.elements.provider.value=bankConfig.provider||"";
+  form.elements.apiKey.value="";
+  form.elements.apiSecret.value="";
+  form.elements.baseUrl.value=bankConfig.baseUrl||"";
+  document.getElementById("bankKeyHint").textContent=bankConfig.hasApiKey
+    ?"Ya hay credenciales guardadas en tu servidor local."
+    :bankConfig.hasApiSecret
+      ?"Ya hay un API secret guardado en tu servidor local."
+      :"Sin credenciales guardadas: configura un proveedor de open banking para poder vincular cuentas.";
+  document.getElementById("bankSettingsDialog").showModal();
+});
+
+document.getElementById("clearBankKeyButton")?.addEventListener("click",async()=>{
+  const response=await fetch("/api/bank/config",{
+    method:"PUT",credentials:"same-origin",
+    headers:{"Content-Type":"application/json","X-CSRF-Token":csrfToken},
+    body:JSON.stringify({provider:document.getElementById("bankSettingsForm").elements.provider.value,clearApiKey:true})
+  });
+  if(response.ok){
+    bankConfig=await readApiJson(response);
+    document.getElementById("bankKeyHint").textContent="Credenciales eliminadas.";
+  }
+});
+
+document.getElementById("bankSettingsForm")?.addEventListener("submit",async e=>{
+  e.preventDefault();
+  const f=new FormData(e.currentTarget);
+  const payload={
+    provider:String(f.get("provider")||"").trim(),
+    apiKey:String(f.get("apiKey")||"").trim(),
+    apiSecret:String(f.get("apiSecret")||"").trim(),
+    baseUrl:String(f.get("baseUrl")||"").trim()
+  };
+  const ok=await saveBankConfig(payload);
+  if(ok)e.currentTarget.closest("dialog").close();
+});
+
 document.getElementById("newPortfolioButton")?.addEventListener("click",async()=>{
   const name=window.prompt("Nombre de la nueva cartera","Mi cartera");
   if(!name||!name.trim())return;
@@ -3154,6 +3222,7 @@ updatePrivacyButton();
 setRangeControls();
 setAuthMode("login");
 bootstrapAuth();
+loadBankConfig();
 function scheduleQuoteRefresh(){
   const delay=isMarketClosedNow()?30*60*1000:5*60*1000;
   setTimeout(async()=>{
