@@ -89,7 +89,7 @@ h1,h3,h2 { margin:0; } h1 { margin-top:5px; font-size:23px; } h3 { font-size:14p
 .insights{display:flex;flex-direction:column;gap:12px}.insight{height:104px;display:flex;align-items:center;gap:12px}.insight-icon{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;font-weight:700}.green-bg{background:#e8f5ee;color:var(--green)}.blue-bg{background:#edf0fb;color:#5e78db}.orange-bg{background:#f8f0e5;color:#d69a50}.insight p{margin:0 0 5px;color:var(--muted);font-size:10px}.insight b{font-size:12px}
 dialog{width:430px;border:0;border-radius:12px;box-shadow:0 20px 60px rgba(24,36,31,.18);padding:22px;position:relative}dialog::backdrop{background:rgba(24,36,31,.25);backdrop-filter:blur(3px)}dialog h3{margin-bottom:18px}dialog label{display:block;color:#69766f;font-size:10px;margin-bottom:12px}dialog input,dialog select{width:100%;height:42px;border:1px solid var(--line);border-radius:7px;margin-top:6px;padding:0 10px}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.submit{width:100%;margin-top:6px}
 @media(max-width:1050px){.sidebar{width:74px;padding-inline:12px}.brand strong,.nav b,.market span,.profile div,.profile-chevron{display:none}.brand{padding-inline:9px}.nav{justify-content:center}.nav span{font-size:16px}.market{justify-content:center}.profile{justify-content:center}.profile-menu{left:0;right:auto;width:220px}main{margin-left:74px}.summary-grid{grid-template-columns:repeat(2,1fr)}.main-grid{grid-template-columns:1fr}.lower>.panel{height:auto}.agent-layout{grid-template-columns:1fr}}
-@media(max-width:720px){.sidebar{display:none}main{margin-left:0;padding:20px 16px}.summary-grid,.thirds{grid-template-columns:1fr 1fr}.main-grid{grid-template-columns:1fr}.top-actions{margin-left:auto}.allocation{justify-content:center}}
+@media(max-width:720px){.sidebar{display:none}main{margin-left:0;padding:20px 16px}.summary-grid,.thirds{grid-template-columns:1fr 1fr}.main-grid{grid-template-columns:1fr}.portfolio-charts{grid-template-columns:1fr}.top-actions{margin-left:auto}.allocation{justify-content:center}}
 @media(max-width:720px){.panel-head{gap:10px;flex-wrap:wrap}.head-right{margin-left:auto}.panel-actions{flex-wrap:wrap;justify-content:flex-end}.search-input{width:140px}.row-actions{min-width:70px}}
 .privacy-mode .message.agent{filter:blur(7px);user-select:none}
 .import-status{margin-top:10px;border-radius:8px;background:#edf7f1;color:#116b4b;padding:9px 11px;font-size:10px;display:flex;align-items:center;justify-content:space-between;gap:10px}.import-status[hidden]{display:none}.import-status.error{background:#f7eeee;color:#a94a4a}.undo-import-btn{font-weight:700;white-space:nowrap}.panel-actions{flex-wrap:wrap}
@@ -337,10 +337,18 @@ header{flex-wrap:wrap;gap:8px}h1{font-size:20px}.actions{margin-left:auto;gap:6p
 @media(max-width:720px){.summary-grid,.summary-grid.thirds{grid-template-columns:1fr 1fr}.chart-panel{height:auto;min-height:270px}.chart-panel canvas{height:210px}
 .table-wrap table,.table-wrap thead,.table-wrap tbody,.table-wrap tr,.table-wrap td{display:block;width:100%}
 .table-wrap thead{display:none}.table-wrap tr{border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:8px}
-.table-wrap td{display:flex;justify-content:space-between;align-items:center;gap:10px;border:0;padding:5px 0;text-align:right;white-space:normal}
-.table-wrap td::before{content:attr(data-label);color:var(--muted);font-size:9px;font-weight:600;text-align:left;flex-shrink:0}
-.table-wrap td:last-child{justify-content:flex-end}.row-actions button{min-height:32px;min-width:32px}
-.panel-actions{flex-wrap:wrap}.search-input{width:100%}}
+.table-wrap td{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;border:0;padding:6px 0;text-align:right;white-space:normal}
+.table-wrap td::before{content:attr(data-label);color:var(--muted);font-size:9px;font-weight:600;text-align:left;flex-shrink:0;margin-right:auto}
+.table-wrap td .quote-meta{flex-basis:100%;text-align:right;margin-top:0}
+.table-wrap td:last-child{justify-content:space-between}.row-actions button{min-height:32px;min-width:32px}
+#cashflowPanel .table-wrap.full-table th:first-child,#cashflowPanel .table-wrap.full-table td:first-child,#portfolioPanel .table-wrap.full-table th:first-child,#portfolioPanel .table-wrap.full-table td:first-child{width:100%;min-width:0}
+.panel-actions{width:100%;flex-wrap:wrap;justify-content:stretch;gap:8px}
+.panel-actions .search-input{width:100%;order:-2}
+.panel-actions .type-filters{width:100%;display:flex;order:-1}
+.panel-actions .type-filter{flex:1;padding:0 6px;text-align:center}
+.panel-actions .period-select,.panel-actions .category-filter{flex:1 1 46%;min-width:0}
+.panel-actions .category-filter summary{width:100%;justify-content:space-between}
+.panel-actions>button{flex:1 1 46%;justify-content:center;text-align:center}}
 @media(min-width:721px){.mobile-nav{display:none}}
 
 /* ============================================================
@@ -443,6 +451,18 @@ header{flex-wrap:wrap;gap:8px}h1{font-size:20px}.actions{margin-left:auto;gap:6p
   button, input, select, .nav, .icon-button, .dark, .soft, .link {
     min-height: 44px;
   }
+  .table-wrap .category-tag-button, .table-wrap .tag {
+    min-height: 0;
+    min-width: 0;
+    height: auto;
+    padding: 4px 10px;
+    border-radius: 999px;
+    line-height: 1.25;
+  }
+  .table-wrap .edit-button, .table-wrap .delete-button {
+    min-height: 32px;
+    min-width: 32px;
+  }
 
   /* Diálogos en móvil: ocupar casi toda la pantalla */
   dialog {
@@ -473,39 +493,96 @@ header{flex-wrap:wrap;gap:8px}h1{font-size:20px}.actions{margin-left:auto;gap:6p
     font-size: 20px;
   }
 
-  /* Header en móvil: apilar si es necesario */
+  /* Header en móvil: alineado a los bordes de las tarjetas */
   header {
     height: auto;
     flex-direction: column;
+    align-items: stretch;
     padding-bottom: 12px;
     gap: 10px;
   }
   header .actions {
+    width: 100%;
+    margin-left: 0;
     flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px;
+    justify-content: flex-start;
+    gap: 8px;
   }
   .icon-button, #openImportDialog {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     font-size: 16px;
   }
   #openImportDialog {
+    flex: 1;
     width: auto;
-    padding: 0 12px;
+    padding: 0 14px;
+    font-size: 13px;
   }
 
-  /* Main: menos padding en móvil */
+  /* Main: margen inferior para la barra de navegación fija */
   main {
     margin-left: 0;
-    padding: 16px 16px 60px;
+    padding: 16px 14px calc(86px + env(safe-area-inset-bottom));
   }
 
-  /* Resumen: una columna en móvil muy estrecho */
+  /* Resumen: 2x2 compacto en móvil */
   .summary-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+  }
+  .summary-grid .card {
+    padding: 12px 13px;
+    min-height: 92px;
+  }
+  .summary-grid .card p {
+    font-size: 9px;
+    line-height: 1.3;
+  }
+  .cash-card-head {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+
+  /* Controles del gráfico: badge + toggle en 1 fila y rango compacto debajo */
+  .head-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    margin-left: 0;
+    gap: 8px;
+  }
+  .head-controls {
+    display: contents;
+  }
+  .chart-period-return {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 14px;
+    min-width: 0;
+  }
+  .chart-mode-toggle {
+    min-height: 28px;
+    height: 28px;
+    padding: 0 10px;
+    font-size: 10px;
+  }
+  .range-controls {
+    width: 100%;
+    justify-content: space-between;
+    padding: 3px;
+  }
+  .range-button {
+    flex: 1;
+    min-width: 0;
+    min-height: 28px;
+    height: 28px;
+    padding: 0 4px;
+    font-size: 10px;
+    text-align: center;
   }
 
   /* Grids principales: una columna */
@@ -519,7 +596,8 @@ header{flex-wrap:wrap;gap:8px}h1{font-size:20px}.actions{margin-left:auto;gap:6p
     padding: 14px 16px;
   }
   .card h2 {
-    font-size: 18px;
+    font-size: 17px;
+    margin-top: 8px;
   }
 
   /* Tabla de cartera en tablet: columnas esenciales */
@@ -643,6 +721,10 @@ header{flex-wrap:wrap;gap:8px}h1{font-size:20px}.actions{margin-left:auto;gap:6p
     font-size: 10px;
   }
 
+  /* Gráficos y mini-barras adaptables en móvil sin solaparse */
+  .allocation-mini{height:auto;min-height:auto}
+  .mini-bars{height:auto;min-height:auto;padding-top:10px}
+
   /* Filtros de categorías en móvil */
   .category-filter-options {
     position: static;
@@ -708,7 +790,6 @@ p, span, div, button {
 /* Asegurar que el canvas no se desborde en móvil */
 canvas {
   max-width: 100%;
-  height: auto !important;
 }
 
 /* ============================================================
@@ -732,3 +813,177 @@ canvas {
 #cashflowPanel .table-wrap.full-table td:first-child { width: 120px; }
 #portfolioPanel .table-wrap.full-table th:first-child,
 #portfolioPanel .table-wrap.full-table td:first-child { min-width: 240px; }
+
+/* Vista móvil compacta para activos: logo + nombre a la izquierda, valor + resultado a la derecha */
+@media (max-width: 720px) {
+  #portfolioTable tr,
+  #topPositions tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "asset value"
+      "asset result";
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 2px;
+    padding: 11px 12px;
+    margin-bottom: 8px;
+  }
+  #portfolioTable tr td,
+  #topPositions tr td {
+    display: none;
+    padding: 0;
+    width: auto;
+    min-width: 0;
+  }
+  #portfolioTable tr td::before,
+  #topPositions tr td::before {
+    display: none;
+  }
+  #portfolioTable tr td:nth-child(1),
+  #topPositions tr td:nth-child(1) {
+    display: flex;
+    grid-area: asset;
+    align-items: center;
+    min-width: 0;
+    width: 100%;
+  }
+  #portfolioTable tr td:nth-child(7),
+  #topPositions tr td:nth-child(3) {
+    display: block;
+    grid-area: value;
+    text-align: right;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  #portfolioTable tr td:nth-child(7) .quote-meta {
+    display: none;
+  }
+  #portfolioTable tr td:nth-child(8),
+  #topPositions tr td:nth-child(4) {
+    display: block;
+    grid-area: result;
+    text-align: right;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  #portfolioTable tr td:nth-child(8) .result-cell-toggle {
+    min-height: 0;
+    width: auto;
+    font-size: 11px;
+  }
+  #portfolioTable tr td:nth-child(8) small {
+    display: none;
+  }
+  #portfolioTable .asset-cell,
+  #topPositions .asset-cell {
+    width: 100%;
+    min-width: 0;
+  }
+  #portfolioTable .asset-name,
+  #topPositions .asset-name {
+    min-width: 0;
+    flex: 1;
+    text-align: left;
+  }
+  #portfolioTable .asset-name strong,
+  #topPositions .asset-name strong {
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #portfolioTable .asset-name small,
+  #topPositions .asset-name small {
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #portfolioTable tr td.empty-state,
+  #topPositions tr td.empty-state {
+    display: block;
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 16px 8px;
+  }
+
+  /* Vista móvil compacta para Movimientos: concepto + importe arriba, fecha + categoría + acciones abajo */
+  #transactionsTable tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "concept concept amount"
+      "date category actions";
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 6px;
+    padding: 11px 12px;
+    margin-bottom: 8px;
+  }
+  #transactionsTable tr td {
+    display: none;
+    padding: 0;
+    width: auto;
+    min-width: 0;
+  }
+  #transactionsTable tr td::before {
+    display: none;
+  }
+  #transactionsTable tr td:nth-child(2) {
+    display: block;
+    grid-area: concept;
+    text-align: left;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #transactionsTable tr td:nth-child(5) {
+    display: block;
+    grid-area: amount;
+    text-align: right;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  #transactionsTable tr td:nth-child(1) {
+    display: block;
+    grid-area: date;
+    text-align: left;
+    font-size: 10px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  #transactionsTable tr td:nth-child(3) {
+    display: block;
+    grid-area: category;
+    text-align: left;
+  }
+  #transactionsTable tr td:nth-child(3) .category-tag-button {
+    font-size: 9px;
+    padding: 2px 8px;
+  }
+  #transactionsTable tr td:nth-child(6) {
+    display: flex;
+    grid-area: actions;
+    justify-content: flex-end;
+  }
+  #transactionsTable .row-actions {
+    gap: 2px;
+    min-width: 0;
+  }
+  #transactionsTable .edit-button,
+  #transactionsTable .delete-button {
+    min-height: 26px;
+    min-width: 26px;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+  #transactionsTable tr td.empty-state {
+    display: block;
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 16px 8px;
+  }
+}

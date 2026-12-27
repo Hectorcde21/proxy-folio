@@ -1519,13 +1519,7 @@ document.getElementById("detailEditPosition")?.addEventListener("click",()=>{
   form.querySelector(".submit").textContent="Guardar cambios";
   document.getElementById("positionDialog").showModal();
 });
-document.getElementById("detailToggleDecimals")?.addEventListener("click",()=>{
-  detailPriceDecimals=detailPriceDecimals===2?6:2;
-  localStorage.setItem("folioDetailDecimals",String(detailPriceDecimals));
-  const btn=document.getElementById("detailToggleDecimals");
-  if(btn)btn.textContent=detailPriceDecimals===2?"12,345678":"12,34";
-  if(activeDetailPosition)updateAssetDetailMetrics(activeDetailPosition);
-});
+
 function renderDigest(heading,bodyHtml){
   const digest=document.getElementById("newsDigest");
   if(!digest)return;
