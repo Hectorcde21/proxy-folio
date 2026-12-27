@@ -437,5 +437,118 @@ class AgentErrorSanitizationTests(unittest.TestCase):
         self.assertLessEqual(len(sanitized), 300)
 
 
+class OpenBankingSkeletonTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.original_data_dir = server.APP_DATA_DIR
+        self.original_database_path = server.DATABASE_PATH
+        server.APP_DATA_DIR = Path(self.temp_dir.name)
+        server.DATABASE_PATH = Path(self.temp_dir.name) / "test.sqlite3"
+        with server._auth_attempts_lock:
+            server._auth_attempts.clear()
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.httpd.server_port}"
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=2)
+        server.APP_DATA_DIR = self.original_data_dir
+        server.DATABASE_PATH = self.original_database_path
+        self.temp_dir.cleanup()
+
+    def request(self, path, method="GET", payload=None, cookie=None, csrf=None):
+        headers = {}
+        data = None
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(payload).encode("utf-8")
+        if cookie:
+            headers["Cookie"] = cookie
+        if csrf:
+            headers["X-CSRF-Token"] = csrf
+        request = urllib.request.Request(
+            self.base_url + path,
+            data=data,
+            headers=headers,
+            method=method,
+        )
+        try:
+            response = urllib.request.urlopen(request, timeout=5)
+        except urllib.error.HTTPError as error:
+            response = error
+        body = json.loads(response.read().decode("utf-8")) if response.status != 204 else {}
+        set_cookie = response.headers.get("Set-Cookie")
+        if set_cookie:
+            parsed_cookie = SimpleCookie()
+            parsed_cookie.load(set_cookie)
+            session_cookie = parsed_cookie["finance_session"].OutputString().split(";", 1)[0]
+        else:
+            session_cookie = cookie
+        return response.status, body, session_cookie
+
+    def register(self, email):
+        status, body, cookie = self.request(
+            "/api/auth/register",
+            method="POST",
+            payload={"name": "Test User", "email": email, "password": "secure-password-123"},
+        )
+        self.assertEqual(status, 201)
+        return body, cookie
+
+    def test_bank_accounts_require_session(self):
+        status, _, _ = self.request("/api/bank/accounts")
+        self.assertEqual(status, 401)
+
+    def test_bank_accounts_empty_for_user_without_connections(self):
+        _, cookie = self.register("bankuser@example.test")
+        status, body, _ = self.request("/api/bank/accounts", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["accounts"], [])
+
+    def test_bank_connect_returns_409_when_provider_not_configured(self):
+        auth, cookie = self.register("connectuser@example.test")
+        csrf = auth["csrfToken"]
+        status, body, _ = self.request(
+            "/api/bank/connect", method="POST", cookie=cookie, csrf=csrf
+        )
+        self.assertEqual(status, 409)
+        self.assertFalse(body["connected"])
+        self.assertIn("Open banking", body["message"])
+
+    def test_bank_sync_returns_200_with_no_accounts(self):
+        auth, cookie = self.register("syncuser@example.test")
+        csrf = auth["csrfToken"]
+        status, body, _ = self.request(
+            "/api/bank/sync", method="POST", cookie=cookie, csrf=csrf
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(body["synced"])
+        self.assertEqual(body["movementsImported"], 0)
+        self.assertEqual(body["accounts"], [])
+
+    def test_portfolios_require_session(self):
+        status, _, _ = self.request("/api/portfolios")
+        self.assertEqual(status, 401)
+
+    def test_create_portfolio_then_list(self):
+        auth, cookie = self.register("portfoliouser@example.test")
+        csrf = auth["csrfToken"]
+
+        status, body, _ = self.request(
+            "/api/portfolios", method="POST", payload={"name": "Cartera Ahorro"}, cookie=cookie, csrf=csrf
+        )
+        self.assertEqual(status, 200)
+        names = [p["name"] for p in body["portfolios"]]
+        self.assertIn("Cartera Ahorro", names)
+
+        status, body, _ = self.request("/api/portfolios", cookie=cookie)
+        self.assertEqual(status, 200)
+        names = [p["name"] for p in body["portfolios"]]
+        self.assertIn("Cartera Ahorro", names)
+
+
 if __name__ == "__main__":
     unittest.main()

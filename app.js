@@ -99,10 +99,14 @@ const chartRanges=[
 const chartState={wealth:"1y",portfolio:"1y",detail:"1m"};
 const chartModes={overview:"return",portfolio:"total"};
 let activeDetailPosition=null;
+let activeDetailIndex=null;
+let detailPriceDecimals=Number(localStorage.getItem("folioDetailDecimals")||2)||2;
+let lastDetailSymbol=localStorage.getItem("folioLastDetailSymbol")||"";
 let dailyResultMode=false;
 let cashflowMonthOffset=0;
 let selectedTransactionCategories=null;
 const portfolioSort={key:null,dir:"desc"};
+let positionTypeFilter=localStorage.getItem("folioPositionTypeFilter")||"";
 const quoteSeriesCache={};
 const chartTooltipBound=new WeakSet();
 const chartClickBound=new WeakSet();
@@ -274,6 +278,7 @@ function value(p){ return effectiveQuantity(p)*p.price; }
 function cost(p){ return effectiveQuantity(p)*effectiveAvgCost(p); }
 function pct(a,b){ return b ? ((a-b)/b)*100 : 0; }
 function formatPct(n){ return `${n>=0?"+":""}${n.toFixed(2).replace(".",",")} %`; }
+function formatDetailPrice(value,decimals){ return new Intl.NumberFormat("es-ES",{ style:"currency", currency:"EUR", maximumFractionDigits:decimals }).format(value); }
 function formatPurchaseDate(date){
   if(!date)return "Sin fecha";
   const parsed=new Date(date+"T00:00");
@@ -351,7 +356,7 @@ function renderPositions(){
   const passiveIncome=state.transactions
     .filter(t=>t.type==="income"&&["dividend","dividendo","interest","intereses"].includes(normalizeHeader(t.category)))
     .reduce((sum,t)=>sum+Number(t.amount||0),0);
-  const visiblePositions=state.positions.map((p,index)=>({p,index})).filter(({p})=>!positionQuery||`${p.symbol} ${p.name} ${p.type} ${positionBrokerLabel(p)}`.toLowerCase().includes(positionQuery));
+  const visiblePositions=state.positions.map((p,index)=>({p,index})).filter(({p})=>(!positionQuery||`${p.symbol} ${p.name} ${p.type} ${positionBrokerLabel(p)}`.toLowerCase().includes(positionQuery))&&(!positionTypeFilter||p.type===positionTypeFilter));
   if(portfolioSort.key){
     const factor=portfolioSort.dir==="asc"?1:-1;
     visiblePositions.sort(({p:a},{p:b})=>{
@@ -435,11 +440,6 @@ function renderCashflow(){
   document.getElementById("savingsTotal").textContent=euroExact.format(saving);
   document.getElementById("savingsLabel").textContent=selectedPeriod==="all"?"Balance neto histórico":"Ahorro neto del periodo";
   document.getElementById("agentSavings").textContent=allIncome&&allExpense>0?`${((allIncome-allExpense)/allIncome*100).toFixed(1).replace(".",",")} %`:allIncome?"Faltan gastos":"Sin datos";
-  const currentNetWorth=state.positions.reduce((sum,position)=>sum+value(position),0)+availableLiquidity();
-  const openPositionReturn=state.positions.reduce((sum,position)=>sum+value(position)-cost(position),0);
-  const reconciliationDifference=currentNetWorth-allNet-openPositionReturn;
-  document.getElementById("cashflowReconciliation").textContent=
-    `Conciliación: balance histórico ${euroExact.format(allNet)} + resultado de posiciones abiertas ${euroExact.format(openPositionReturn)} + diferencia pendiente ${euroExact.format(reconciliationDifference)} = patrimonio actual ${euroExact.format(currentNetWorth)}. La diferencia no se añade como ingreso: esta conciliación no incluye saldos de apertura ni la rentabilidad realizada de operaciones cerradas.`;
   const transactionQuery=(document.getElementById("transactionSearch")?.value||"").trim().toLowerCase();
   const visibleTransactions=state.transactions.map((t,index)=>({t,index})).filter(({t})=>{
     const isPersonal=isPersonalCashflowMovement(t);
@@ -880,7 +880,11 @@ function hideTradePopover(){
   const previousCanvas=selectedTradeMarker?.canvas;
   selectedTradeMarker=null;
   const popover=document.getElementById("tradePopover");
-  if(popover)popover.hidden=true;
+  if(popover){
+    popover.hidden=true;
+    popover.style.position="fixed";
+    document.body.appendChild(popover);
+  }
   if(previousCanvas?.chartInteraction)redrawChart(previousCanvas,null,null);
 }
 
@@ -910,11 +914,29 @@ function showTradePopover(canvas,marker){
   }).join(""):"";
   popover.innerHTML=`<div class="trade-popover-head"><div><strong>${tradeMarkerLabel(marker.events)}</strong><small>${dayLabel}</small></div><button type="button" class="trade-popover-close" aria-label="Cerrar detalle de operación">×</button></div><div class="trade-popover-body">${rows}${summary}</div>`;
   popover.hidden=false;
-  const canvasRect=canvas.getBoundingClientRect();
   const popoverWidth=popover.offsetWidth;
   const popoverHeight=popover.offsetHeight;
-  popover.style.left=`${Math.max(8,Math.min(canvasRect.left+marker.x-popoverWidth/2,window.innerWidth-popoverWidth-8))}px`;
-  popover.style.top=`${Math.max(8,Math.min(canvasRect.top+8,window.innerHeight-popoverHeight-8))}px`;
+
+  // Si hay un diálogo abierto (por ejemplo, el detalle de un activo), anidar el popup dentro
+  // para que pinte sobre el backdrop del diálogo en lugar de quedar oculto detrás de él.
+  const openDialog=document.querySelector("dialog[open]");
+  const host=openDialog||document.body;
+  if(host!==popover.parentElement)host.appendChild(popover);
+
+  if(openDialog){
+    popover.style.position="absolute";
+    const dialogRect=openDialog.getBoundingClientRect();
+    const canvasRect=canvas.getBoundingClientRect();
+    const left=canvasRect.left+marker.x-popoverWidth/2-dialogRect.left;
+    const top=canvasRect.top+8-dialogRect.top;
+    popover.style.left=`${Math.max(8,Math.min(left,dialogRect.width-popoverWidth-8))}px`;
+    popover.style.top=`${Math.max(8,Math.min(top,dialogRect.height-popoverHeight-8))}px`;
+  }else{
+    popover.style.position="fixed";
+    const canvasRect=canvas.getBoundingClientRect();
+    popover.style.left=`${Math.max(8,Math.min(canvasRect.left+marker.x-popoverWidth/2,window.innerWidth-popoverWidth-8))}px`;
+    popover.style.top=`${Math.max(8,Math.min(canvasRect.top+8,window.innerHeight-popoverHeight-8))}px`;
+  }
   redrawChart(canvas,null,marker.index);
 }
 
@@ -1292,7 +1314,7 @@ function updateAssetDetailMetrics(position){
   document.getElementById("detailName").textContent=position.name;
   const broker=positionBrokerLabel(position);
   document.getElementById("detailTicker").textContent=`${friendlyTicker(position)} · ${typeNames[position.type]||position.type}${broker?` · ${broker}`:""}`;
-  document.getElementById("detailPrice").textContent=euroExact.format(position.price);
+  document.getElementById("detailPrice").textContent=formatDetailPrice(position.price,detailPriceDecimals);
   const dailyChange=document.getElementById("detailDailyChange");
   dailyChange.textContent=`${formatPct(Number(position.change)||0)} hoy`;
   dailyChange.className=(Number(position.change)||0)>=0?"positive":"negative";
@@ -1305,7 +1327,7 @@ function updateAssetDetailMetrics(position){
   returnPct.textContent=`${formatPct(pct(value(position),cost(position)))} desde la compra`;
   returnPct.className=pnl>=0?"positive":"negative";
   const corporateAction=position.corporateAction?` · Acción corporativa: ${position.corporateAction} (factor ${position.adjustmentFactor||1})`:"";
-  document.getElementById("detailPurchaseDate").textContent=`Precio medio ${euroExact.format(effectiveAvgCost(position))} · Compra ${formatPurchaseDate(position.purchaseDate)}${corporateAction}`;
+  document.getElementById("detailPurchaseDate").textContent=`Precio medio ${formatDetailPrice(effectiveAvgCost(position),detailPriceDecimals)} · Compra ${formatPurchaseDate(position.purchaseDate)}${corporateAction}`;
   const detailUpdated=document.getElementById("detailUpdated");
   detailUpdated.title=quoteStatusTitle(position);
   if(position.manualPrice){
@@ -1387,10 +1409,24 @@ function showAssetDetail(index){
   const position=state.positions[index];
   if(!position)return;
   activeDetailPosition=position;
+  activeDetailIndex=index;
+  lastDetailSymbol=position.symbol;
+  localStorage.setItem("folioLastDetailSymbol",position.symbol);
   updateAssetDetailMetrics(position);
   setRangeControls();
   document.getElementById("assetDetailDialog").showModal();
   drawDetailChart();
+}
+
+function openNewsForSymbol(symbol){
+  symbol=String(symbol||"").trim().toUpperCase();
+  if(!symbol)return;
+  newsState.watchlist=[symbol];
+  localStorage.setItem(userStorageKey("newsWatchlist"),JSON.stringify(newsState.watchlist));
+  const dialog=document.getElementById("assetDetailDialog");
+  if(dialog&&dialog.open)dialog.close();
+  switchView("news");
+  renderNewsView(true);
 }
 
 async function refreshHistoricalOncePerDay(){
@@ -1469,6 +1505,27 @@ document.getElementById("newsWatchlist").addEventListener("click",event=>{
   renderNewsView(true);
 });
 document.getElementById("refreshNews").addEventListener("click",()=>renderNewsView(true));
+document.getElementById("detailViewNews")?.addEventListener("click",()=>{
+  if(activeDetailPosition)openNewsForSymbol(activeDetailPosition.symbol);
+});
+document.getElementById("detailEditPosition")?.addEventListener("click",()=>{
+  if(activeDetailIndex===null)return;
+  document.getElementById("assetDetailDialog").close();
+  editingPositionIndex=activeDetailIndex;
+  const p=state.positions[editingPositionIndex];
+  const form=document.getElementById("positionForm");
+  form.elements.symbol.value=p.symbol;form.elements.name.value=p.name;form.elements.quantity.value=p.quantity;form.elements.cost.value=p.avgCost;form.elements.purchaseDate.value=p.purchaseDate||"";form.elements.corporateAction.value=p.corporateAction||"";form.elements.adjustmentFactor.value=p.adjustmentFactor||1;form.elements.manualPrice.value=p.manualPrice||"";form.elements.type.value=p.type;if(form.elements.broker)form.elements.broker.value=positionBrokerLabel(p);
+  form.querySelector("h3").textContent="Editar activo";
+  form.querySelector(".submit").textContent="Guardar cambios";
+  document.getElementById("positionDialog").showModal();
+});
+document.getElementById("detailToggleDecimals")?.addEventListener("click",()=>{
+  detailPriceDecimals=detailPriceDecimals===2?6:2;
+  localStorage.setItem("folioDetailDecimals",String(detailPriceDecimals));
+  const btn=document.getElementById("detailToggleDecimals");
+  if(btn)btn.textContent=detailPriceDecimals===2?"12,345678":"12,34";
+  if(activeDetailPosition)updateAssetDetailMetrics(activeDetailPosition);
+});
 function renderDigest(heading,bodyHtml){
   const digest=document.getElementById("newsDigest");
   if(!digest)return;
@@ -1530,6 +1587,63 @@ function switchView(view){
   if(view==="portfolio")requestAnimationFrame(()=>{drawPortfolioValueChart();drawPortfolioAllocation();});
   if(view==="news")renderNewsView();
   if(view==="portfolios")renderPortfoliosView();
+}
+
+async function renderPortfoliosView(){
+  await loadPortfoliosList();
+  await loadBankConnections();
+}
+
+async function loadPortfoliosList(){
+  const container=document.getElementById("portfoliosList");
+  try{
+    const response=await fetch("/api/portfolios",{credentials:"same-origin",headers:{"X-CSRF-Token":csrfToken}});
+    if(!response.ok){
+      container.innerHTML=`<p class="empty-state">No se pudieron cargar las carteras.</p>`;
+      return;
+    }
+    const data=await response.json();
+    const portfolios=Array.isArray(data.portfolios)?data.portfolios:[];
+    container.innerHTML=portfolios.length?portfolios.map(p=>{
+      const updated=p.updatedAt?new Date(p.updatedAt).toLocaleDateString("es-ES",{day:"2-digit",month:"short",year:"numeric"}):"";
+      return `<div class="liquidity-item" style="margin:8px 0"><div class="liquidity-item-info"><strong>${escapeHtml(p.name||"Cartera")}</strong><small>Actualizada ${updated}</small></div><div class="liquidity-item-amount"><span class="tag">Activa</span></div></div>`;
+    }).join(""):`<p class="empty-state">Aún no tienes carteras. Pulsa «＋ Nueva cartera» para crear una.</p>`;
+  }catch{
+    container.innerHTML=`<p class="empty-state">No se pudieron cargar las carteras.</p>`;
+  }
+}
+
+async function loadBankConnections(){
+  const status=document.getElementById("bankConnectionsStatus");
+  const list=document.getElementById("bankConnectionsList");
+  try{
+    const response=await fetch("/api/bank/accounts",{credentials:"same-origin",headers:{"X-CSRF-Token":csrfToken}});
+    if(!response.ok){
+      if(status){status.hidden=false;status.textContent="No se pudieron cargar las cuentas vinculadas.";status.className="import-status error";}
+      return;
+    }
+    const data=await response.json();
+    const accounts=Array.isArray(data.accounts)?data.accounts:[];
+    renderBankConnections(accounts);
+    if(status){
+      if(accounts.length){status.hidden=false;status.textContent=`${accounts.length} cuenta(s) vinculada(s)`;status.className="import-status";}
+      else{status.hidden=true;}
+    }
+  }catch{
+    if(status){status.hidden=false;status.textContent="No se pudieron cargar las cuentas vinculadas.";status.className="import-status error";}
+  }
+}
+
+function renderBankConnections(accounts){
+  const list=document.getElementById("bankConnectionsList");
+  if(!list)return;
+  if(!accounts.length){
+    list.innerHTML=`<p class="empty-state">No hay cuentas bancarias vinculadas. Pulsa «Conectar banco» cuando haya un proveedor configurado.</p>`;
+    return;
+  }
+  list.innerHTML=accounts.map(account=>{
+    return `<div class="liquidity-item" style="margin:8px 0"><div class="liquidity-item-info"><strong>${escapeHtml(account.accountName||account.providerAccountId)}</strong><small>${escapeHtml(account.provider)} · estado: ${escapeHtml(account.status)}${account.lastSyncAt?` · sincronizado ${new Date(account.lastSyncAt).toLocaleDateString("es-ES")}`:""}</small></div><div class="liquidity-item-amount"><span class="tag">${escapeHtml(account.status)}</span></div></div>`;
+  }).join("");
 }
 
 document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
@@ -1631,6 +1745,14 @@ document.getElementById("newTransaction").addEventListener("click",()=>{
   document.querySelector("#transactionForm [name=date]").value=new Date().toISOString().slice(0,10);
   document.getElementById("transactionDialog").showModal();
 });
+document.querySelector(".type-filters")?.addEventListener("click",event=>{
+  const btn=event.target.closest("[data-type-filter]");
+  if(!btn)return;
+  document.querySelectorAll(".type-filter").forEach(b=>b.setAttribute("aria-pressed",String(b===btn)));
+  positionTypeFilter=btn.dataset.typeFilter||"";
+  localStorage.setItem("folioPositionTypeFilter",positionTypeFilter);
+  render();
+});
 document.getElementById("cashCard")?.addEventListener("click",event=>{
   if(event.target.closest("#editCash"))return;
   showLiquidityBreakdown();
@@ -1674,10 +1796,20 @@ document.getElementById("editCash").addEventListener("click",()=>{
 
 document.getElementById("positionForm").addEventListener("submit",async e=>{
   e.preventDefault();const f=new FormData(e.currentTarget);
+  const symbol=f.get("symbol").trim().toUpperCase();
+  const name=f.get("name").trim();
+  const quantity=Number(f.get("quantity"));
+  const cost=Number(f.get("cost"));
+  const errorEl=document.getElementById("positionFormError");
+  errorEl.hidden=true;errorEl.textContent="";
+  if(!symbol){errorEl.textContent="El símbolo es obligatorio.";errorEl.hidden=false;return;}
+  if(!name){errorEl.textContent="El nombre es obligatorio.";errorEl.hidden=false;return;}
+  if(!Number.isFinite(quantity)||quantity<=0){errorEl.textContent="La cantidad debe ser mayor que 0.";errorEl.hidden=false;return;}
+  if(!Number.isFinite(cost)||cost<0){errorEl.textContent="El precio medio no puede ser negativo.";errorEl.hidden=false;return;}
   const existing=editingPositionIndex!==null?state.positions[editingPositionIndex]:null;
   const manualPrice=Number(f.get("manualPrice"))||null;
   const brokers=String(f.get("broker")||"").split(",").map(s=>s.trim()).filter(Boolean);
-  const position=normalizePosition({symbol:f.get("symbol").trim().toUpperCase(),name:f.get("name").trim(),quantity:Number(f.get("quantity")),avgCost:Number(f.get("cost")),purchaseDate:f.get("purchaseDate"),corporateAction:f.get("corporateAction")||"",adjustmentFactor:Number(f.get("adjustmentFactor"))||1,manualPrice,type:f.get("type"),brokers,broker:brokers.join(", "),price:manualPrice||existing?.price||Number(f.get("cost")),change:existing?.change||0,quoteStatus:existing?.quoteStatus,quoteUpdatedAt:existing?.quoteUpdatedAt});
+  const position=normalizePosition({symbol,name,quantity,avgCost:cost,purchaseDate:f.get("purchaseDate"),corporateAction:f.get("corporateAction")||"",adjustmentFactor:Number(f.get("adjustmentFactor"))||1,manualPrice,type:f.get("type"),brokers,broker:brokers.join(", "),price:manualPrice||existing?.price||cost,change:existing?.change||0,quoteStatus:existing?.quoteStatus,quoteUpdatedAt:existing?.quoteUpdatedAt});
   if(editingPositionIndex!==null){
     state.positions[editingPositionIndex]=position;
   }else{
@@ -2808,6 +2940,19 @@ if(profileButton&&profileMenu){
       document.getElementById("passwordDialog").showModal();
     }else if(action==="refresh"){
       await refreshQuotes();
+    }else if(action==="backup-export"){
+      const snapshot=persistenceSnapshot();
+      const blob=new Blob([JSON.stringify(snapshot,null,2)],{type:"application/json"});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");
+      a.href=url;
+      a.download=`folio-backup-${new Date().toISOString().slice(0,10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }else if(action==="backup-import"){
+      document.getElementById("backupImportFile").click();
     }else if(action==="logout"){
       await performLogout();
     }
@@ -2942,7 +3087,73 @@ document.getElementById("tradePopover").addEventListener("click",event=>{
   if(event.target.closest(".trade-popover-close"))hideTradePopover();
 });
 
+document.getElementById("backupImportFile")?.addEventListener("change",async event=>{
+  const file=event.target.files?.[0];
+  if(!file)return;
+  event.target.value="";
+  try{
+    const text=await file.text();
+    const data=JSON.parse(text);
+    if(!data||typeof data!=="object"||!Array.isArray(data.positions)||!Array.isArray(data.transactions)||!Array.isArray(data.tradeEvents)){
+      throw new Error("El archivo de copia de seguridad no tiene un formato válido.");
+    }
+    const response=await fetch("/api/state",{
+      method:"PUT",credentials:"same-origin",
+      headers:{"Content-Type":"application/json","X-CSRF-Token":csrfToken},
+      body:JSON.stringify(data)
+    });
+    const result=await readApiJson(response);
+    if(!response.ok){
+      if(response.status===401)lockApplication(result.error||"La sesión ha caducado.");
+      throw new Error(result.error||"No se pudo restaurar la copia de seguridad.");
+    }
+    location.reload();
+  }catch(error){
+    alert(error.message||"No se pudo restaurar la copia de seguridad.");
+  }
+});
+
 document.getElementById("dateLabel").textContent=new Date().toLocaleDateString("es-ES",{weekday:"long",day:"2-digit",month:"long"}).toUpperCase();
+document.getElementById("connectBankButton")?.addEventListener("click",async()=>{
+  const status=document.getElementById("bankConnectionsStatus");
+  try{
+    const response=await fetch("/api/bank/connect",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRF-Token":csrfToken}});
+    const data=await response.json();
+    if(status){status.hidden=false;status.textContent=data.message||"Respuesta del servidor.";status.className=`import-status${response.ok?"":" error"}`;}
+    await loadBankConnections();
+  }catch(error){
+    if(status){status.hidden=false;status.textContent=error.message||"No se pudo conectar el banco.";status.className="import-status error";}
+  }
+});
+
+document.getElementById("syncBankButton")?.addEventListener("click",async()=>{
+  const status=document.getElementById("bankConnectionsStatus");
+  try{
+    const response=await fetch("/api/bank/sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRF-Token":csrfToken}});
+    const data=await response.json();
+    if(status){status.hidden=false;status.textContent=data.message||"Sincronización completada.";status.className=`import-status${response.ok?"":" error"}`;}
+    await loadBankConnections();
+  }catch(error){
+    if(status){status.hidden=false;status.textContent=error.message||"No se pudo sincronizar.";status.className="import-status error";}
+  }
+});
+
+document.getElementById("newPortfolioButton")?.addEventListener("click",async()=>{
+  const name=window.prompt("Nombre de la nueva cartera","Mi cartera");
+  if(!name||!name.trim())return;
+  try{
+    const response=await fetch("/api/portfolios",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRF-Token":csrfToken},body:JSON.stringify({name:name.trim()})});
+    if(!response.ok){
+      const data=await response.json().catch(()=>({}));
+      alert(data.error||"No se pudo crear la cartera.");
+      return;
+    }
+    await loadPortfoliosList();
+  }catch(error){
+    alert(error.message||"No se pudo crear la cartera.");
+  }
+});
+
 window.addEventListener("resize",()=>requestAnimationFrame(()=>{drawChart();drawPortfolioValueChart();if(document.getElementById("assetDetailDialog").open)drawDetailChart();}));
 document.body.classList.toggle("privacy-mode",privacyMode);
 updatePrivacyButton();

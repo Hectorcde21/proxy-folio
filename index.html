@@ -2,11 +2,13 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Folio · Tu cartera en claro</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#18241f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Folio">
+  <meta name="description" content="Cartera, flujos y noticias de tus inversiones en un solo lugar.">
+  <meta name="mobile-web-app-capable" content="yes">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon.svg">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -74,6 +76,14 @@
           <button class="profile-menu-item" type="button" role="menuitem" data-profile-action="refresh">
             <span>Actualizar cotizaciones</span>
           </button>
+          <div class="profile-menu-divider" role="separator"></div>
+          <button class="profile-menu-item" type="button" role="menuitem" data-profile-action="backup-export">
+            <span>Exportar copia de seguridad</span>
+          </button>
+          <button class="profile-menu-item" type="button" role="menuitem" data-profile-action="backup-import">
+            <span>Restaurar copia de seguridad</span>
+          </button>
+          <input type="file" id="backupImportFile" accept=".json" hidden>
           <div class="profile-menu-divider" role="separator"></div>
           <button class="profile-menu-item danger" type="button" role="menuitem" data-profile-action="logout">
             <span>Cerrar sesión</span>
@@ -156,7 +166,7 @@
         </article>
       </div>
       <article class="panel" id="portfolioPanel">
-        <div class="panel-head"><div><h3>Mi cartera</h3><p id="portfolioCount">0 posiciones</p></div><div class="panel-actions"><input id="positionSearch" class="search-input" type="search" placeholder="Buscar activo"><button class="soft" id="importBrokerCsv" title="Arrastra o selecciona un CSV de Trade Republic, MyInvestor, Revolut, DEGIRO o Trading 212">⇧ Importar CSV</button><input id="brokerCsvFile" type="file" accept=".csv,text/csv" hidden><button class="soft" id="exportPositions">⇩ Exportar</button><button class="soft" id="addPosition">＋ Añadir activo</button></div></div>
+        <div class="panel-head"><div><h3>Mi cartera</h3><p id="portfolioCount">0 posiciones</p></div><div class="panel-actions"><input id="positionSearch" class="search-input" type="search" placeholder="Buscar activo"><div class="type-filters" aria-label="Filtrar por tipo de activo"><button type="button" class="type-filter soft" data-type-filter="" aria-pressed="true">Todos</button><button type="button" class="type-filter soft" data-type-filter="stocks">Acciones</button><button type="button" class="type-filter soft" data-type-filter="etf">ETF</button><button type="button" class="type-filter soft" data-type-filter="crypto">Cripto</button><button type="button" class="type-filter soft" data-type-filter="cash">Liquidez</button></div><button class="soft" id="importBrokerCsv" title="Arrastra o selecciona un CSV de Trade Republic, MyInvestor, Revolut, DEGIRO o Trading 212">⇧ Importar CSV</button><input id="brokerCsvFile" type="file" accept=".csv,text/csv" hidden><button class="soft" id="exportPositions">⇩ Exportar</button><button class="dark" id="addPosition">＋ Añadir activo</button></div></div>
         <div id="importStatus" class="import-status" hidden></div>
         <div class="table-wrap full-table"><table><thead><tr><th><button type="button" class="sort-header" data-sort-col="name">Activo</button></th><th><button type="button" class="sort-header" data-sort-col="broker">Bróker</button></th><th><button type="button" class="sort-header" data-sort-col="quantity">Cantidad</button></th><th><button type="button" class="sort-header" data-sort-col="purchaseDate">Fecha compra</button></th><th><button type="button" class="sort-header" data-sort-col="avgCost">Precio medio</button></th><th><button type="button" class="sort-header" data-sort-col="price">Cotización</button></th><th><button type="button" class="sort-header" data-sort-col="value">Valor</button></th><th><span class="th-result-wrap"><button id="resultModeToggle" class="result-mode-toggle" type="button" data-toggle-result-mode aria-pressed="false" title="Mostrar rendimiento diario">Resultado · total (€)</button><button type="button" class="sort-header sort-icon-only" data-sort-col="result" title="Ordenar por resultado" aria-label="Ordenar por resultado">↕</button></span></th><th></th></tr></thead><tbody id="portfolioTable"></tbody></table></div>
       </article>
@@ -184,7 +194,7 @@
         </article>
       </div>
       <article class="panel" id="cashflowPanel">
-        <div class="panel-head"><div><h3>Movimientos</h3><p id="transactionCount">Flujo de efectivo</p></div><div class="panel-actions"><select id="transactionPeriod" class="period-select" aria-label="Filtrar movimientos por periodo"><option value="all">Todo el historial</option><option value="month">Este mes</option><option value="quarter">Últimos 3 meses</option><option value="year">Este año</option></select><select id="transactionType" class="period-select" aria-label="Filtrar movimientos por tipo"><option value="personal">Flujo personal (sin inversión)</option><option value="expense">Solo gastos</option><option value="income">Solo ingresos</option><option value="investment">Inversión y traspasos</option><option value="all">Todos los movimientos</option></select><details id="transactionCategoryFilter" class="category-filter"><summary id="transactionCategorySummary">Categorías (todas)</summary><div class="category-filter-options"><div class="category-filter-actions"><button id="selectAllTransactionCategories" type="button">Seleccionar todo</button><button id="clearTransactionCategories" type="button">Ninguna</button></div><div id="transactionCategoryCheckboxes"></div></div></details><input id="transactionSearch" class="search-input" type="search" placeholder="Buscar movimiento"><button class="soft" id="importBankCsv" title="Arrastra o selecciona un CSV o PDF mensual de ING, BBVA, Santander, CaixaBank, Revolut o N26">⇧ Importar banco</button><input id="bankCsvFile" type="file" accept=".csv,text/csv,.pdf,application/pdf" hidden><button class="soft" id="exportTransactions">⇩ Exportar CSV</button><button class="soft" id="newTransaction">＋ Nueva operación</button></div></div>
+        <div class="panel-head"><div><h3>Movimientos</h3><p id="transactionCount">Flujo de efectivo</p></div><div class="panel-actions"><select id="transactionPeriod" class="period-select" aria-label="Filtrar movimientos por periodo"><option value="all">Todo el historial</option><option value="month">Este mes</option><option value="quarter">Últimos 3 meses</option><option value="year">Este año</option></select><select id="transactionType" class="period-select" aria-label="Filtrar movimientos por tipo"><option value="personal">Flujo personal (sin inversión)</option><option value="expense">Solo gastos</option><option value="income">Solo ingresos</option><option value="investment">Inversión y traspasos</option><option value="all">Todos los movimientos</option></select><details id="transactionCategoryFilter" class="category-filter"><summary id="transactionCategorySummary">Categorías (todas)</summary><div class="category-filter-options"><div class="category-filter-actions"><button id="selectAllTransactionCategories" type="button">Seleccionar todo</button><button id="clearTransactionCategories" type="button">Ninguna</button></div><div id="transactionCategoryCheckboxes"></div></div></details><input id="transactionSearch" class="search-input" type="search" placeholder="Buscar movimiento"><button class="soft" id="importBankCsv" title="Arrastra o selecciona un CSV o PDF mensual de ING, BBVA, Santander, CaixaBank, Revolut o N26">⇧ Importar banco</button><input id="bankCsvFile" type="file" accept=".csv,text/csv,.pdf,application/pdf" hidden><button class="soft" id="exportTransactions">⇩ Exportar CSV</button><button class="dark" id="newTransaction">＋ Nueva operación</button></div></div>
         <div id="bankImportStatus" class="import-status" hidden></div>
         <div class="table-wrap full-table"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Tipo</th><th>Importe</th><th></th></tr></thead><tbody id="transactionsTable"></tbody></table></div>
       </article>
@@ -221,6 +231,11 @@
         <div class="panel-actions"><button type="button" class="soft" id="newPortfolioButton">＋ Nueva cartera</button></div>
       </div>
       <div id="portfoliosList" class="portfolios-list"></div>
+      <article class="panel">
+        <div class="panel-head"><div><h3>Cuentas bancarias vinculadas</h3><p>Sincronización directa de cuentas vía open banking (próximamente).</p></div><div class="panel-actions"><button type="button" class="soft" id="connectBankButton">Conectar banco</button><button type="button" class="soft" id="syncBankButton">Sincronizar cuentas</button></div></div>
+        <div id="bankConnectionsStatus" class="import-status" hidden></div>
+        <div id="bankConnectionsList"></div>
+      </article>
     </section>
 
     <section id="newsView" class="view">
@@ -246,6 +261,7 @@
   <dialog id="positionDialog">
     <form id="positionForm">
       <div class="dialog-head"><h3>Añadir activo</h3><button type="button" class="dialog-close" data-close="positionDialog">×</button></div>
+      <div id="positionFormError" class="form-error" hidden></div>
       <label>Símbolo<input name="symbol" required placeholder="AAPL"></label>
       <label>Nombre<input name="name" required placeholder="Apple"></label>
       <div class="row"><label>Cantidad<input name="quantity" type="number" step="any" min="0.000001" required></label><label>Precio medio (€)<input name="cost" type="number" step="0.01" min="0.01" required></label></div>
@@ -297,6 +313,7 @@
       <div class="panel-head detail-chart-head"><div><h3>Cotización histórica</h3><p id="detailChartStatus">Selecciona un periodo</p></div><div class="range-controls" data-range-group="detail"></div></div>
       <div class="detail-chart-wrap"><canvas id="assetDetailChart"></canvas></div>
       <div class="detail-footer"><span id="detailPurchaseDate"></span><span id="detailUpdated"></span></div>
+      <div class="detail-actions"><button type="button" class="soft" id="detailViewNews" title="Ver las noticias recientes de este activo">◈ Ver noticias de este activo</button><button type="button" class="soft" id="detailEditPosition" title="Editar este activo">✎ Editar</button><button type="button" class="soft" id="detailToggleDecimals" title="Mostrar más o menos decimales en la cotización">12,345678</button></div>
     </div>
   </dialog>
   </div>

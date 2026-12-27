@@ -491,6 +491,19 @@ def connect_database():
         );
         CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions(user_id);
         CREATE INDEX IF NOT EXISTS portfolios_user_id_idx ON portfolios(user_id);
+        CREATE TABLE IF NOT EXISTS bank_connections (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            provider TEXT NOT NULL DEFAULT '',
+            provider_account_id TEXT NOT NULL DEFAULT '',
+            account_name TEXT NOT NULL DEFAULT '',
+            last_sync_at TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            consent_expires_at TEXT,
+            updated_at TEXT NOT NULL,
+            UNIQUE(user_id, provider, provider_account_id)
+        );
+        CREATE INDEX IF NOT EXISTS bank_connections_user_id_idx ON bank_connections(user_id);
         """
     )
     metadata_columns = {
@@ -605,6 +618,31 @@ def list_user_portfolios(user_id):
             (user_id,),
         ).fetchall()
         return [{"id": row["id"], "name": row["name"], "updatedAt": row["updated_at"]} for row in rows]
+    finally:
+        connection.close()
+
+
+def list_bank_connections(user_id):
+    connection = connect_database()
+    try:
+        rows = connection.execute(
+            "SELECT id, provider, provider_account_id, account_name, last_sync_at, status, consent_expires_at, updated_at "
+            "FROM bank_connections WHERE user_id = ? ORDER BY id",
+            (user_id,),
+        ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "provider": row["provider"],
+                "providerAccountId": row["provider_account_id"],
+                "accountName": row["account_name"],
+                "lastSyncAt": row["last_sync_at"],
+                "status": row["status"],
+                "consentExpiresAt": row["consent_expires_at"],
+                "updatedAt": row["updated_at"],
+            }
+            for row in rows
+        ]
     finally:
         connection.close()
 
@@ -1750,7 +1788,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path not in {"/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/change-password", "/api/agent", "/api/bank/parse-pdf", "/api/portfolios"}:
+        if parsed.path not in {"/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/change-password", "/api/agent", "/api/bank/parse-pdf", "/api/portfolios", "/api/bank/connect", "/api/bank/sync"}:
             self.send_error(404)
             return
         if not same_origin_request(self):
@@ -1792,6 +1830,41 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": str(error)})
             except Exception as error:
                 self.send_json(500, {"error": str(error)})
+            return
+        if parsed.path == "/api/bank/connect":
+            session = request_session(self)
+            if not session:
+                self.send_json(401, {"error": "Inicia sesión para continuar."})
+                return
+            if not csrf_valid(self, session):
+                self.send_json(403, {"error": "Token de seguridad no válido."})
+                return
+            self.send_json(
+                409,
+                {
+                    "connected": False,
+                    "message": "Open banking no está configurado aún. Conecta un proveedor (EnableBanking, Salt Edge…) y sus claves de API para activar la sincronización.",
+                },
+            )
+            return
+        if parsed.path == "/api/bank/sync":
+            session = request_session(self)
+            if not session:
+                self.send_json(401, {"error": "Inicia sesión para continuar."})
+                return
+            if not csrf_valid(self, session):
+                self.send_json(403, {"error": "Token de seguridad no válido."})
+                return
+            accounts = list_bank_connections(session["user"]["id"])
+            self.send_json(
+                200,
+                {
+                    "synced": False,
+                    "accounts": accounts,
+                    "movementsImported": 0,
+                    "message": "No hay cuentas bancarias vinculadas. Usa «Conectar banco» cuando haya un proveedor configurado.",
+                },
+            )
             return
         if parsed.path == "/api/agent":
             session = request_session(self)
@@ -1922,6 +1995,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(401, {"error": "Inicia sesión para continuar."})
                 return
             self.send_json(200, {"portfolios": list_user_portfolios(session["user"]["id"])})
+            return
+        if parsed.path == "/api/bank/accounts":
+            session = request_session(self)
+            if not session:
+                self.send_json(401, {"error": "Inicia sesión para continuar."})
+                return
+            self.send_json(200, {"accounts": list_bank_connections(session["user"]["id"])})
             return
         if parsed.path == "/api/news":
             session = request_session(self)

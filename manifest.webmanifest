@@ -6,9 +6,63 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#111815",
   "theme_color": "#18241f",
+  "categories": ["finance", "productivity"],
   "icons": [
-    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"},
+    {"src": "/icon-48.png", "sizes": "48x48", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-72.png", "sizes": "72x72", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-96.png", "sizes": "96x96", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-144.png", "sizes": "144x144", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshot-mobile-1.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Vista general de tu cartera y liquidez"
+    },
+    {
+      "src": "/screenshot-mobile-2.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Detalle de activo con noticias y cotización"
+    },
+    {
+      "src": "/screenshot-tablet-1.png",
+      "sizes": "834x1194",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Vista general en tablet"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Mi cartera",
+      "short_name": "Cartera",
+      "description": "Ver posiciones y rendimiento",
+      "url": "/#portfolio",
+      "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]
+    },
+    {
+      "name": "Flujos de dinero",
+      "short_name": "Flujos",
+      "description": "Ingresos, gastos y ahorro",
+      "url": "/#cashflow",
+      "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]
+    },
+    {
+      "name": "Noticias",
+      "short_name": "Noticias",
+      "description": "Titulares de tus activos",
+      "url": "/#news",
+      "icons": [{"src": "/icon-192.png", "sizes": "192x192"}]
+    }
   ]
 }

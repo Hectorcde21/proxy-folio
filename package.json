@@ -1,0 +1,14 @@
+{
+  "name": "folio",
+  "version": "1.0.0",
+  "description": "Folio · Tu cartera en claro. Cartera, flujos y noticias de tus inversiones en un solo lugar.",
+  "main": "index.html",
+  "scripts": {
+    "build": "echo 'PWA ready for TWA packaging'",
+    "android": "bubblewrap build --manifest https://TU_DOMINIO.com/manifest.webmanifest",
+    "start": "python server.py"
+  },
+  "keywords": ["finance", "portfolio", "pwa", "folio", "investments"],
+  "author": "",
+  "license": "MIT"
+}

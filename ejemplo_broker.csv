@@ -1,0 +1,5 @@
+Fecha,Tipo,Producto,Símbolo,Cantidad,Precio,Importe,Bróker
+2026-01-15,Compra,AAPL,AAPL,10,150.00,1500.00,Trade Republic
+2026-02-10,Compra,MSFT,MSFT,5,330.00,1650.00,Trade Republic
+2026-03-05,Venta,AAPL,AAPL,3,180.00,540.00,Trade Republic
+2026-03-20,Dividendo,AAPL,AAPL,0,0,12.50,Trade Republic
