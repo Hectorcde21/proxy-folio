@@ -61,7 +61,7 @@ app.get('/api/series', async (req, res) => {
     } else {
       const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(range || '1y')}&interval=1d`;
       const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-      if (!r.ok) return res.status(502).json({ error: 'Yahoo Finance no respondió' });
+      if (!r.ok) return res.json({ prices: [] });
       const d = await r.json();
       const result = d.chart?.result?.[0];
       if (!result) return res.json({ prices: [] });
@@ -74,7 +74,7 @@ app.get('/api/series', async (req, res) => {
       return res.json({ prices: series });
     }
   } catch (e) {
-    return res.status(502).json({ error: e.message || 'Error del proxy' });
+    return res.json({ prices: [] });
   }
 });
 
@@ -98,7 +98,7 @@ app.get('/api/history', async (req, res) => {
     } else {
       const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(range || '1y')}&interval=1d`;
       const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-      if (!r.ok) return res.status(502).json({ error: 'Yahoo Finance no respondió' });
+      if (!r.ok) return res.json({ prices: [] });
       const d = await r.json();
       const result = d.chart?.result?.[0];
       if (!result) return res.json({ prices: [] });
@@ -111,7 +111,7 @@ app.get('/api/history', async (req, res) => {
       return res.json({ prices: series });
     }
   } catch (e) {
-    return res.status(502).json({ error: e.message || 'Error del proxy' });
+    return res.json({ prices: [] });
   }
 });
 
